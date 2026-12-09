@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DinoMusic</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 封面强模糊弥散氛围层 + 动态主色光晕 -->
+    <div id="ambientCover" class="ambient-cover" aria-hidden="true"></div>
+    <div class="ambient-bg" aria-hidden="true"></div>
+
+    <!-- 纯粹核心：4 套悬浮实体设备皮肤（黑胶 / CD / 磁带 / 音响） -->
+    <main class="turntable-hero">
+      <div class="device-stage" id="coverWrap" data-skin="vinyl" title="点击设备切换播放 / 暂停">
+
+        <!-- 皮肤 1：B&O Beogram 4000 黑胶机 -->
+        <div class="skin-panel skin-vinyl" data-skin-panel="vinyl">
+          <div class="linear-bridge" aria-hidden="true">
+            <div class="linear-rail">
+              <div class="rail-track-groove"></div>
+              <div class="tube-led"></div>
+            </div>
+            <div class="linear-carriage" id="linearCarriage">
+              <div class="carriage-body">
+                <div class="carriage-notch"></div>
+              </div>
+              <div class="tangential-arms">
+                <div class="arm-sensor"></div>
+                <div class="arm-main">
+                  <div class="cartridge-head">
+                    <div class="stylus-glow"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="vinyl-platter">
+            <svg class="rim-progress" viewBox="0 0 248 248" aria-hidden="true">
+              <circle class="rim-track" cx="124" cy="124" r="122" />
+              <circle id="rimArc" class="rim-arc" cx="124" cy="124" r="122" />
+            </svg>
+            <div class="vinyl-rotor">
+              <div class="vinyl-translucent"></div>
+              <div class="vinyl-grooves"></div>
+              <div class="vinyl-label">
+                <img id="coverImg" class="cover-img hidden" alt="专辑封面" crossorigin="anonymous" />
+                <div id="coverPlaceholder" class="cover-placeholder">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3">
+                    <path d="M9 18V6l11-2v12"></path>
+                    <circle cx="6.5" cy="18" r="2.5"></circle>
+                    <circle cx="17.5" cy="16" r="2.5"></circle>
+                  </svg>
+                </div>
+              </div>
+              <div class="vinyl-spindle"></div>
+            </div>
+            <div class="vinyl-iridescence" aria-hidden="true"></div>
+            <div class="vinyl-sheen" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <!-- 皮肤 2：MUJI × Sony 极简透明悬浮 CD 机 -->
+        <div class="skin-panel skin-cd hidden" data-skin-panel="cd">
+          <div class="cd-chassis">
+            <div class="cd-top-indicator">
+              <span class="cd-dot"></span>
+              <span class="cd-badge-text">COMPACT DISC</span>
+            </div>
+            <div class="cd-well">
+              <div class="cd-rotor">
+                <div class="cd-surface"></div>
+                <img class="cd-cover-art hidden" data-sync-cover alt="" />
+                <div class="cd-holo-mask"></div>
+                <div class="cd-inner-ring"></div>
+                <div class="cd-clamp"></div>
+              </div>
+              <div class="cd-rainbow-sheen" aria-hidden="true"></div>
+              <!-- 随播放进度直线滑动的激光读取头 -->
+              <div class="cd-laser-track" aria-hidden="true">
+                <div class="cd-laser-head">
+                  <span class="cd-laser-beam"></span>
+                </div>
+              </div>
+            </div>
+            <!-- 经典壁挂拉绳点缀 -->
+            <div class="cd-cord" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <!-- 皮肤 3：Walkman 半透明复古磁带机 -->
+        <div class="skin-panel skin-cassette hidden" data-skin-panel="cassette">
+          <div class="cassette-shell">
+            <span class="screw tl"></span>
+            <span class="screw tr"></span>
+            <span class="screw bl"></span>
+            <span class="screw br"></span>
+
+            <div class="cassette-label-card">
+              <div class="cassette-label-top">
+                <span class="cassette-side">A</span>
+                <span class="cassette-title" id="cassetteTitle">DINOMUSIC HIGH BIAS</span>
+                <span class="cassette-type">C90</span>
+              </div>
+              <div class="cassette-window">
+                <div class="tape-reel-slot left">
+                  <div class="tape-pack" id="tapePackLeft"></div>
+                  <div class="tape-hub">
+                    <span class="hub-tooth"></span>
+                    <span class="hub-tooth"></span>
+                    <span class="hub-tooth"></span>
+                  </div>
+                </div>
+                <div class="tape-bridge">
+                  <img class="cassette-mini-cover hidden" data-sync-cover alt="" />
+                </div>
+                <div class="tape-reel-slot right">
+                  <div class="tape-pack" id="tapePackRight"></div>
+                  <div class="tape-hub">
+                    <span class="hub-tooth"></span>
+                    <span class="hub-tooth"></span>
+                    <span class="hub-tooth"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="cassette-label-stripe"></div>
+            </div>
+
+            <div class="cassette-bottom-trapezoid">
+              <span class="capstan-hole"></span>
+              <span class="guide-pin"></span>
+              <span class="head-pad"></span>
+              <span class="guide-pin"></span>
+              <span class="capstan-hole"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 皮肤 4：Braun × 电子管复古桌面音响 -->
+        <div class="skin-panel skin-speaker hidden" data-skin-panel="speaker">
+          <div class="speaker-cabinet">
+            <!-- 顶部金属控制面板（真实角度音量旋钮 + 2700K 暖灯） -->
+            <div class="speaker-top-plate">
+              <div class="speaker-brand">DINO ACOUSTIC</div>
+              <div class="speaker-knobs">
+                <div class="speaker-led"></div>
+                <div class="metal-knob" id="speakerVolKnob" title="随音量实时旋转">
+                  <span class="knob-marker"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 声学编织网罩 + 双扬声器单元 -->
+            <div class="speaker-grille">
+              <div class="speaker-ambient-glow"></div>
+              <div class="tweeter-unit">
+                <div class="tweeter-dome"></div>
+              </div>
+              <div class="woofer-unit">
+                <div class="woofer-surround">
+                  <div class="woofer-cone">
+                    <div class="woofer-dustcap">
+                      <img class="woofer-cover hidden" data-sync-cover alt="" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 皮肤 5：纯粹自动滚动歌词模式（只展示歌词，上下渐隐，无多余黑底） -->
+        <div class="skin-panel skin-lyrics hidden" data-skin-panel="lyrics">
+          <div id="stageLyricsContainer" class="stage-lyrics-container">
+            <div class="stage-lyrics-empty">暂无同步歌词</div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- Hover 浮现层：顶部搜索与窗口控制 -->
+    <header class="topbar hover-chrome">
+      <div class="search-box">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="M20 20l-3.5-3.5" stroke-linecap="round"></path>
+        </svg>
+        <input
+          id="searchInput"
+          type="text"
+          placeholder="搜 B 站音乐 / 粘贴 BV 号..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="clearSearchBtn" class="icon-btn-xs hidden" title="清除并返回唱片机" aria-label="清除搜索">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+      <button id="pinBtn" class="icon-btn" title="固定窗口（不自动收起）" aria-label="固定窗口">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+          <path d="M15 4.5l4.5 4.5-3 3v3.5l-2 2-3.5-3.5-4.5 4.5-1-1 4.5-4.5L6.5 9.5l2-2H12l3-3z" stroke-linejoin="round"></path>
+        </svg>
+      </button>
+      <button id="hideBtn" class="icon-btn" title="收起到托盘 (Esc)" aria-label="收起窗口">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Hover 浮现层：底部歌名 + 进度 + 控制 + 抽屉开关 -->
+    <section class="bottom-dock hover-chrome">
+      <div class="track-meta">
+        <div class="marquee-container" id="titleMarqueeBox">
+          <div class="marquee-track" id="titleMarqueeTrack">
+            <span id="trackTitle" class="track-title">搜一首 B 站音乐放上唱盘</span>
+            <span id="trackTitleDup" class="track-title dup hidden" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="author-row">
+          <span id="trackAuthor" class="track-author">Alt+S 快捷搜歌 · 点击唱片播停</span>
+          <span id="qualityBadge" class="quality-badge hidden" title="当前音频流真实码率"></span>
+          <button id="favBtn" class="fav-btn" title="收藏到我喜欢的音乐" aria-label="收藏">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 20.5s-7.5-4.6-9.5-9.1C1 7.9 3.3 4.5 6.8 4.5c2 0 3.7 1.1 5.2 2.8 1.5-1.7 3.2-2.8 5.2-2.8 3.5 0 5.8 3.4 4.3 6.9-2 4.5-9.5 9.1-9.5 9.1z" stroke-linejoin="round"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="progress-section">
+        <input id="progressSlider" class="slider progress-slider" type="range" min="0" max="1000" value="0" />
+        <div class="time-row">
+          <span id="currentTimeLabel">00:00</span>
+          <span id="durationLabel">00:00</span>
+        </div>
+      </div>
+
+      <div class="controls-row" id="controlsRow">
+        <button id="loopBtn" class="ctrl-btn" title="循环模式：列表循环" aria-label="循环模式">
+          <svg id="loopIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"></svg>
+        </button>
+
+        <button id="prevBtn" class="ctrl-btn" title="上一首" aria-label="上一首">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"></path>
+          </svg>
+        </button>
+
+        <button id="playPauseBtn" class="play-btn" title="播放 / 暂停" aria-label="播放或暂停">
+          <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5.5v13l11-6.5-11-6.5z"></path>
+          </svg>
+          <svg id="pauseIcon" class="hidden" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6.5 5h4v14h-4V5zm7 0h4v14h-4V5z"></path>
+          </svg>
+          <span id="loadingSpinner" class="spinner hidden"></span>
+        </button>
+
+        <button id="nextBtn" class="ctrl-btn" title="下一首" aria-label="下一首">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M16 6h2v12h-2V6zM6 18l8.5-6L6 6v12z"></path>
+          </svg>
+        </button>
+
+        <div class="volume-wrap" title="滚轮可调节音量">
+          <button id="muteBtn" class="ctrl-btn vol-btn" aria-label="静音">
+            <svg id="volIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M11 5L6 9H3v6h3l5 4V5z" stroke-linejoin="round"></path>
+              <path d="M15.5 8.5a5 5 0 010 7" stroke-linecap="round"></path>
+            </svg>
+          </button>
+          <input id="volumeSlider" class="slider volume-slider" type="range" min="0" max="100" value="75" />
+        </div>
+      </div>
+
+      <!-- 按需展开抽屉与皮肤/歌词模式切换条 -->
+      <div class="drawer-triggers">
+        <button class="pill-btn" data-tab="album">专辑 <span id="albumCount" class="badge hidden">0</span></button>
+        <button class="pill-btn" data-tab="queue">队列 <span id="queueCount" class="badge">0</span></button>
+        <button class="pill-btn" data-tab="playlists">歌单</button>
+        <span class="pill-divider"></span>
+        <div class="skin-switcher" role="group" aria-label="切换展示模式">
+          <button class="skin-chip active" data-skin-choice="vinyl" title="B&O 线性黑胶机">黑胶</button>
+          <button class="skin-chip" data-skin-choice="cd" title="极简悬浮 CD 机">CD</button>
+          <button class="skin-chip" data-skin-choice="cassette" title="Walkman 透明磁带">磁带</button>
+          <button class="skin-chip" data-skin-choice="speaker" title="Braun 复古音响">音响</button>
+          <button class="skin-chip" data-skin-choice="lyrics" title="纯粹自动滚动歌词">歌词</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 按需滑出的毛玻璃抽屉（专辑/队列/歌单） -->
+    <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+    <aside id="drawerSheet" class="drawer-sheet hidden">
+      <div class="drawer-header">
+        <div class="drawer-tabs">
+          <button class="tab-btn" data-tab="album">专辑</button>
+          <button class="tab-btn" data-tab="queue">队列</button>
+          <button class="tab-btn" data-tab="playlists">歌单</button>
+        </div>
+        <button id="closeDrawerBtn" class="icon-btn-xs" title="收起列表" aria-label="收起列表">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+      <div id="tabContent" class="tab-content"></div>
+    </aside>
+
+    <!-- 视图 B：搜索结果页（输入后原地覆盖） -->
+    <section id="searchView" class="search-view hidden">
+      <div class="search-toolbar">
+        <span id="searchStatus" class="search-status">输入关键词回车搜索</span>
+        <label class="mini-switch" title="点击搜索结果开始播放后自动收起窗口">
+          <input type="checkbox" id="autoHideSwitch" />
+          <span>播后收起</span>
+        </label>
+      </div>
+      <div id="searchBody" class="search-body"></div>
+    </section>
+
+    <!-- 轻提示 Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- 隐藏 Audio 与取色 Canvas -->
+    <audio id="audioEl" preload="auto"></audio>
+    <canvas id="colorCanvas" width="24" height="24" class="hidden"></canvas>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
