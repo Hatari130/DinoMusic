@@ -65,10 +65,10 @@ html, body {
   transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* hover 时设备轻微上移并略微缩小，完整露出不被底部控制胶囊遮挡 */
+/* hover 时设备精确居中在顶栏与底栏净空区内，100% 无遮挡 */
 .app-shell:hover .turntable-hero,
 .app-shell.ui-active .turntable-hero {
-  transform: translateY(-58px) scale(0.74);
+  transform: translateY(-66px) scale(0.64);
 }
 
 .device-stage {
@@ -1564,6 +1564,19 @@ html, body {
   color: var(--accent);
 }
 
+.lyric-char-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+}
+
+.lyric-char-btn.active {
+  background: var(--accent-soft);
+  color: #ffffff;
+}
+
 .play-btn {
   width: 38px;
   height: 38px;
@@ -1610,7 +1623,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 3px;
-  width: 76px;
+  width: 68px;
 }
 
 .vol-btn {
@@ -1670,8 +1683,8 @@ html, body {
 .skin-switcher {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 2px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
   padding: 2.5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.055);

@@ -21,6 +21,7 @@
     isPinned: false,
     isLoadingAudio: false,
     drawerOpen: false,
+    lyricsMode: false,
     // 同步歌词状态
     lyrics: {
       trackKey: "",
@@ -74,6 +75,7 @@
     pauseIcon: document.getElementById("pauseIcon"),
     loadingSpinner: document.getElementById("loadingSpinner"),
     nextBtn: document.getElementById("nextBtn"),
+    lyricsToggleBtn: document.getElementById("lyricsToggleBtn"),
     muteBtn: document.getElementById("muteBtn"),
     volumeSlider: document.getElementById("volumeSlider"),
     pillBtns: Array.from(document.querySelectorAll(".pill-btn")),
@@ -681,24 +683,36 @@
   const RIM_CIRCUMFERENCE = 2 * Math.PI * 122;
 
   function applySkin(skinName, save = true) {
-    const valid = ["vinyl", "cd", "cassette", "speaker", "lyrics"];
+    const valid = ["vinyl", "cd", "cassette", "speaker"];
     const skin = valid.includes(skinName) ? skinName : "vinyl";
     state.settings.skin = skin;
-    els.coverWrap.dataset.skin = skin;
-
-    els.skinPanels.forEach((panel) => {
-      panel.classList.toggle("hidden", panel.dataset.skinPanel !== skin);
-    });
-    els.skinChips.forEach((chip) => {
-      chip.classList.toggle("active", chip.dataset.skinChoice === skin);
-    });
-
-    if (skin === "lyrics") {
-      renderStageLyrics();
-    }
-
+    state.lyricsMode = false;
+    syncStageView();
     if (save) {
       scheduleSaveState();
+    }
+  }
+
+  function toggleLyricsMode() {
+    state.lyricsMode = !state.lyricsMode;
+    syncStageView();
+  }
+
+  function syncStageView() {
+    const activePanel = state.lyricsMode ? "lyrics" : (state.settings.skin || "vinyl");
+    els.coverWrap.dataset.skin = activePanel;
+
+    els.skinPanels.forEach((panel) => {
+      panel.classList.toggle("hidden", panel.dataset.skinPanel !== activePanel);
+    });
+    els.skinChips.forEach((chip) => {
+      chip.classList.toggle("active", !state.lyricsMode && chip.dataset.skinChoice === state.settings.skin);
+    });
+    if (els.lyricsToggleBtn) {
+      els.lyricsToggleBtn.classList.toggle("active", state.lyricsMode);
+    }
+    if (state.lyricsMode) {
+      renderStageLyrics();
     }
   }
 
@@ -1051,7 +1065,7 @@
     if (!box) return;
     const nodes = box.querySelectorAll(".stage-lyric-line");
     nodes.forEach((n, i) => n.classList.toggle("active", i === idx));
-    if (state.settings.skin === "lyrics" && nodes[idx]) {
+    if (state.lyricsMode && nodes[idx]) {
       nodes[idx].scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }
@@ -1358,7 +1372,7 @@
 
     // 点击设备主体切换播放/暂停（纯粹歌词模式下点击空白不误触）
     els.coverWrap.addEventListener("click", () => {
-      if (state.settings.skin !== "lyrics") {
+      if (!state.lyricsMode) {
         togglePlayPause();
       }
     });
@@ -1367,6 +1381,9 @@
     els.playPauseBtn.addEventListener("click", togglePlayPause);
     els.prevBtn.addEventListener("click", playPrev);
     els.nextBtn.addEventListener("click", () => playNext(false));
+    if (els.lyricsToggleBtn) {
+      els.lyricsToggleBtn.addEventListener("click", toggleLyricsMode);
+    }
     els.favBtn.addEventListener("click", toggleFavoriteCurrent);
 
     els.loopBtn.addEventListener("click", () => {
