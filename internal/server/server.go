@@ -1,7 +1,6 @@
-package main
+package server
 
 import (
-	"embed"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,29 +10,30 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/Hatari130/DinoMusic/internal/bili"
+	"github.com/Hatari130/DinoMusic/internal/storage"
 )
 
-//go:embed wwwroot/*
-var embeddedWwwroot embed.FS
 
-type LocalHTTPServer struct {
-	bili    *BiliAPIClient
-	store   *AppStateStore
-	lyrics  *LyricService
+type Server struct {
+	bili    *bili.Client
+	store   *storage.Store
+	lyrics  *bili.LyricService
 	server  *http.Server
 	baseURL string
 }
 
-func StartLocalHTTPServer(bili *BiliAPIClient, store *AppStateStore) (*LocalHTTPServer, error) {
+func Start(biliClient *bili.Client, store *storage.Store, webFS fs.FS) (*Server, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	s := &LocalHTTPServer{
-		bili:    bili,
+	s := &Server{
+		bili:    biliClient,
 		store:   store,
-		lyrics:  NewLyricService(bili),
+		lyrics:  bili.NewLyricService(biliClient),
 		baseURL: "http://127.0.0.1:" + strconv.Itoa(port),
 	}
 
@@ -46,7 +46,7 @@ func StartLocalHTTPServer(bili *BiliAPIClient, store *AppStateStore) (*LocalHTTP
 	mux.HandleFunc("/api/image", s.handleImage)
 	mux.HandleFunc("/api/state", s.handleState)
 
-	subFS, _ := fs.Sub(embeddedWwwroot, "wwwroot")
+	subFS, _ := fs.Sub(webFS, "web")
 	fileSrv := http.FileServer(http.FS(subFS))
 	mux.Handle("/", fileSrv)
 
@@ -57,9 +57,9 @@ func StartLocalHTTPServer(bili *BiliAPIClient, store *AppStateStore) (*LocalHTTP
 	return s, nil
 }
 
-func (s *LocalHTTPServer) BaseURL() string { return s.baseURL }
+func (s *Server) BaseURL() string { return s.baseURL }
 
-func (s *LocalHTTPServer) Close() {
+func (s *Server) Close() {
 	if s.server != nil {
 		_ = s.server.Close()
 	}
@@ -74,7 +74,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func writeJSONError(w http.ResponseWriter, httpStatus int, err error) {
 	code := -500
 	msg := err.Error()
-	var apiErr *BiliAPIError
+	var apiErr *bili.APIError
 	if errors.As(err, &apiErr) {
 		code = apiErr.Code
 		msg = apiErr.Message
@@ -87,7 +87,7 @@ func writeJSONError(w http.ResponseWriter, httpStatus int, err error) {
 	})
 }
 
-func (s *LocalHTTPServer) handleSearch(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	kw := r.URL.Query().Get("keyword")
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	items, err := s.bili.SearchVideos(r.Context(), kw, page)
@@ -98,7 +98,7 @@ func (s *LocalHTTPServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-func (s *LocalHTTPServer) handleVideo(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleVideo(w http.ResponseWriter, r *http.Request) {
 	bvid := strings.TrimSpace(r.URL.Query().Get("bvid"))
 	if bvid == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": true, "code": -400, "message": "缺少 bvid"})
@@ -112,7 +112,7 @@ func (s *LocalHTTPServer) handleVideo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
-func (s *LocalHTTPServer) handleAudio(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	bvid := strings.TrimSpace(r.URL.Query().Get("bvid"))
 	cid, _ := strconv.ParseInt(r.URL.Query().Get("cid"), 10, 64)
 	if bvid == "" || cid <= 0 {
@@ -139,14 +139,14 @@ func (s *LocalHTTPServer) handleAudio(w http.ResponseWriter, r *http.Request) {
 			if targetURL == "" {
 				continue
 			}
-			upReq, err := s.bili.newRequest(r.Context(), http.MethodGet, targetURL)
+			upReq, err := s.bili.NewRequest(r.Context(), http.MethodGet, targetURL)
 			if err != nil {
 				continue
 			}
 			if rangeHdr != "" {
 				upReq.Header.Set("Range", rangeHdr)
 			}
-			resp, err := s.bili.doStream(upReq)
+			resp, err := s.bili.DoStream(upReq)
 			if err != nil {
 				if r.Context().Err() != nil {
 					return
@@ -210,7 +210,7 @@ func (s *LocalHTTPServer) handleAudio(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *LocalHTTPServer) handleAudioQuality(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAudioQuality(w http.ResponseWriter, r *http.Request) {
 	bvid := strings.TrimSpace(r.URL.Query().Get("bvid"))
 	cid, _ := strconv.ParseInt(r.URL.Query().Get("cid"), 10, 64)
 	if bvid != "" && cid > 0 {
@@ -228,7 +228,7 @@ func (s *LocalHTTPServer) handleAudioQuality(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]any{"available": false})
 }
 
-func (s *LocalHTTPServer) handleLyrics(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 	bvid := strings.TrimSpace(r.URL.Query().Get("bvid"))
 	cid, _ := strconv.ParseInt(r.URL.Query().Get("cid"), 10, 64)
 	title := r.URL.Query().Get("title")
@@ -237,7 +237,7 @@ func (s *LocalHTTPServer) handleLyrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (s *LocalHTTPServer) handleImage(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 	rawURL := r.URL.Query().Get("url")
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -249,12 +249,12 @@ func (s *LocalHTTPServer) handleImage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	upReq, err := s.bili.newRequest(r.Context(), http.MethodGet, rawURL)
+	upReq, err := s.bili.NewRequest(r.Context(), http.MethodGet, rawURL)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	upResp, err := s.bili.doStream(upReq)
+	upResp, err := s.bili.DoStream(upReq)
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
 		return
@@ -271,12 +271,12 @@ func (s *LocalHTTPServer) handleImage(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, upResp.Body)
 }
 
-func (s *LocalHTTPServer) handleState(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, s.store.GetSnapshot())
 	case http.MethodPost:
-		var incoming AppState
+		var incoming storage.AppState
 		if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return

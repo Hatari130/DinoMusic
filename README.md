@@ -79,12 +79,29 @@ cd DinoMusic
 
 # 打包单文件绿色版（~8.1 MB，已内置前端资源与恐龙图标）
 $env:CGO_ENABLED = "0"
-go build -trimpath -ldflags="-H windowsgui -s -w" -o dist\DinoMusic.exe .
+go build -trimpath -ldflags="-H windowsgui -s -w" -o dist\DinoMusic.exe ./cmd/dinomusic
 ```
 
-如需重新生成 `.exe` 图标资源文件（`rsrc_windows_amd64.syso`）：
+如需重新生成 `.exe` 图标资源文件（`cmd/dinomusic/rsrc_windows_amd64.syso`）：
 ```powershell
-go run github.com/akavel/rsrc -arch amd64 -ico assets\dino_idle.ico -o rsrc_windows_amd64.syso
+go run github.com/akavel/rsrc -arch amd64 -ico assets\dino_idle.ico -o cmd\dinomusic\rsrc_windows_amd64.syso
+```
+
+### 项目结构
+
+```text
+DinoMusic/
+├── assets/                     # 红色小恐龙图标与 Logo
+├── cmd/dinomusic/              # 应用入口与 Windows 图标资源
+├── internal/
+│   ├── bili/                   # B 站 WBI 签名、搜索、专辑解析、流式音频与歌词
+│   ├── server/                 # 本地同源 HTTP 代理服务
+│   ├── storage/                # state.json 持久化与开机自启
+│   └── ui/                     # 纯 Win32 DWM 透明窗、WebView2、托盘与热键
+├── web/                        # 原生前端（5 套悬浮皮肤 / 交互逻辑）
+├── embed.go                    # 静态资源与图标内嵌声明
+├── LICENSE
+└── README.md
 ```
 
 ---

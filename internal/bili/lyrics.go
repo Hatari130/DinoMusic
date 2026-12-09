@@ -1,4 +1,4 @@
-package main
+package bili
 
 import (
 	"context"
@@ -27,7 +27,7 @@ type LyricResult struct {
 }
 
 type LyricService struct {
-	bili       *BiliAPIClient
+	bili       *Client
 	httpClient *http.Client
 	mu         sync.RWMutex
 	cache      map[string]LyricResult
@@ -69,7 +69,7 @@ var (
 	)
 )
 
-func NewLyricService(bili *BiliAPIClient) *LyricService {
+func NewLyricService(bili *Client) *LyricService {
 	return &LyricService{
 		bili:       bili,
 		httpClient: &http.Client{Timeout: 8 * time.Second},
@@ -118,7 +118,7 @@ func (ls *LyricService) fetchFromBiliSubtitle(ctx context.Context, bvid string, 
 	if ls.bili == nil {
 		return LyricResult{}, false
 	}
-	body, err := ls.bili.getWbiJSON(ctx, "https://api.bilibili.com/x/player/wbi/v2", map[string]string{
+	body, err := ls.bili.GetWbiJSON(ctx, "https://api.bilibili.com/x/player/wbi/v2", map[string]string{
 		"bvid": bvid,
 		"cid":  strconv.FormatInt(cid, 10),
 	})
@@ -160,7 +160,7 @@ func (ls *LyricService) fetchFromBiliSubtitle(ctx context.Context, bvid string, 
 		subURL = "https:" + subURL
 	}
 
-	req, err := ls.bili.newRequest(ctx, http.MethodGet, subURL)
+	req, err := ls.bili.NewRequest(ctx, http.MethodGet, subURL)
 	if err != nil {
 		return LyricResult{}, false
 	}

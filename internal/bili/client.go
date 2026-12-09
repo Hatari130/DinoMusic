@@ -1,4 +1,4 @@
-package main
+package bili
 
 import (
 	"context"
@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Hatari130/DinoMusic/internal/storage"
 )
 
 const browserUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -36,12 +38,12 @@ var (
 	wbiFilterRe       = regexp.MustCompile(`[!'()*]`)
 )
 
-type BiliAPIError struct {
+type APIError struct {
 	Code    int
 	Message string
 }
 
-func (e *BiliAPIError) Error() string { return e.Message }
+func (e *APIError) Error() string { return e.Message }
 
 type AudioStreamInfo struct {
 	URL        string
@@ -54,7 +56,7 @@ type AudioStreamInfo struct {
 	ExpiresAt  time.Time
 }
 
-type BiliAPIClient struct {
+type Client struct {
 	jar             *cookiejar.Jar
 	apiHTTP         *http.Client
 	apiProxyHTTP    *http.Client
@@ -105,9 +107,9 @@ func newTransport(useProxy bool, isStream bool) *http.Transport {
 	return t
 }
 
-func NewBiliAPIClient() *BiliAPIClient {
+func NewClient() *Client {
 	jar, _ := cookiejar.New(nil)
-	return &BiliAPIClient{
+	return &Client{
 		jar:             jar,
 		apiHTTP:         &http.Client{Jar: jar, Transport: newTransport(false, false), Timeout: 12 * time.Second},
 		apiProxyHTTP:    &http.Client{Jar: jar, Transport: newTransport(true, false), Timeout: 12 * time.Second},
@@ -118,7 +120,7 @@ func NewBiliAPIClient() *BiliAPIClient {
 }
 
 // doAPI 优先直连 B 站（绕过失效/异常本地代理），直连失败时自动回退环境代理
-func (c *BiliAPIClient) doAPI(req *http.Request) (*http.Response, error) {
+func (c *Client) doAPI(req *http.Request) (*http.Response, error) {
 	resp, err := c.apiHTTP.Do(req)
 	if err == nil {
 		return resp, nil
@@ -133,7 +135,7 @@ func (c *BiliAPIClient) doAPI(req *http.Request) (*http.Response, error) {
 	return nil, err
 }
 
-func (c *BiliAPIClient) doStream(req *http.Request) (*http.Response, error) {
+func (c *Client) DoStream(req *http.Request) (*http.Response, error) {
 	resp, err := c.streamHTTP.Do(req)
 	if err == nil {
 		return resp, nil
@@ -148,7 +150,7 @@ func (c *BiliAPIClient) doStream(req *http.Request) (*http.Response, error) {
 	return nil, err
 }
 
-func (c *BiliAPIClient) newRequest(ctx context.Context, method, rawURL string) (*http.Request, error) {
+func (c *Client) NewRequest(ctx context.Context, method, rawURL string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, nil)
 	if err != nil {
 		return nil, err
@@ -160,20 +162,20 @@ func (c *BiliAPIClient) newRequest(ctx context.Context, method, rawURL string) (
 	return req, nil
 }
 
-func (c *BiliAPIClient) Warmup() {
+func (c *Client) Warmup() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = c.ensureBuvid(ctx, false)
 	_, _ = c.getMixinKey(ctx, false)
 }
 
-func (c *BiliAPIClient) ensureBuvid(ctx context.Context, force bool) error {
+func (c *Client) ensureBuvid(ctx context.Context, force bool) error {
 	c.initMu.Lock()
 	defer c.initMu.Unlock()
 	if c.buvidReady && !force {
 		return nil
 	}
-	req, err := c.newRequest(ctx, http.MethodGet, "https://api.bilibili.com/x/frontend/finger/spi")
+	req, err := c.NewRequest(ctx, http.MethodGet, "https://api.bilibili.com/x/frontend/finger/spi")
 	if err != nil {
 		return err
 	}
@@ -206,13 +208,13 @@ func (c *BiliAPIClient) ensureBuvid(ctx context.Context, force bool) error {
 	return nil
 }
 
-func (c *BiliAPIClient) getMixinKey(ctx context.Context, force bool) (string, error) {
+func (c *Client) getMixinKey(ctx context.Context, force bool) (string, error) {
 	c.initMu.Lock()
 	defer c.initMu.Unlock()
 	if !force && c.mixinKey != "" && time.Now().Before(c.mixinExpires) {
 		return c.mixinKey, nil
 	}
-	req, err := c.newRequest(ctx, http.MethodGet, "https://api.bilibili.com/x/web-interface/nav")
+	req, err := c.NewRequest(ctx, http.MethodGet, "https://api.bilibili.com/x/web-interface/nav")
 	if err != nil {
 		return "", err
 	}
@@ -235,7 +237,7 @@ func (c *BiliAPIClient) getMixinKey(ctx context.Context, force bool) (string, er
 	}
 	rawKey := extractWbiKeyPart(parsed.Data.WbiImg.ImgURL) + extractWbiKeyPart(parsed.Data.WbiImg.SubURL)
 	if len(rawKey) < 64 {
-		return "", &BiliAPIError{Code: -1, Message: "无法获取 B 站 WBI 签名密钥"}
+		return "", &APIError{Code: -1, Message: "无法获取 B 站 WBI 签名密钥"}
 	}
 	var sb strings.Builder
 	for i := 0; i < 32; i++ {
@@ -284,7 +286,7 @@ func buildSignedQuery(params map[string]string, mixinKey string) string {
 	return unsigned + "&w_rid=" + hex.EncodeToString(sum[:])
 }
 
-func (c *BiliAPIClient) getWbiJSON(ctx context.Context, baseURL string, params map[string]string) ([]byte, error) {
+func (c *Client) GetWbiJSON(ctx context.Context, baseURL string, params map[string]string) ([]byte, error) {
 	if err := c.ensureBuvid(ctx, false); err != nil {
 		return nil, err
 	}
@@ -294,7 +296,7 @@ func (c *BiliAPIClient) getWbiJSON(ctx context.Context, baseURL string, params m
 			return nil, err
 		}
 		q := buildSignedQuery(params, mixin)
-		req, err := c.newRequest(ctx, http.MethodGet, baseURL+"?"+q)
+		req, err := c.NewRequest(ctx, http.MethodGet, baseURL+"?"+q)
 		if err != nil {
 			return nil, err
 		}
@@ -310,7 +312,7 @@ func (c *BiliAPIClient) getWbiJSON(ctx context.Context, baseURL string, params m
 				_ = c.ensureBuvid(ctx, true)
 				continue
 			}
-			return nil, &BiliAPIError{Code: 412, Message: "触发 B 站风控校验 (412)，请稍后再试"}
+			return nil, &APIError{Code: 412, Message: "触发 B 站风控校验 (412)，请稍后再试"}
 		}
 		if readErr != nil {
 			return nil, readErr
@@ -327,29 +329,29 @@ func (c *BiliAPIClient) getWbiJSON(ctx context.Context, baseURL string, params m
 				_ = c.ensureBuvid(ctx, true)
 				continue
 			}
-			return nil, &BiliAPIError{Code: -352, Message: "B 站安全风控 (-352)，已刷新密钥，请稍后重试"}
+			return nil, &APIError{Code: -352, Message: "B 站安全风控 (-352)，已刷新密钥，请稍后重试"}
 		}
 		if header.Code != 0 {
 			msg := header.Message
 			if msg == "" {
 				msg = fmt.Sprintf("B 站接口错误 (%d)", header.Code)
 			}
-			return nil, &BiliAPIError{Code: header.Code, Message: msg}
+			return nil, &APIError{Code: header.Code, Message: msg}
 		}
 		return body, nil
 	}
-	return nil, &BiliAPIError{Code: -1, Message: "请求失败"}
+	return nil, &APIError{Code: -1, Message: "请求失败"}
 }
 
-func (c *BiliAPIClient) SearchVideos(ctx context.Context, keyword string, page int) ([]SearchResultItem, error) {
+func (c *Client) SearchVideos(ctx context.Context, keyword string, page int) ([]storage.SearchResultItem, error) {
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" {
-		return []SearchResultItem{}, nil
+		return []storage.SearchResultItem{}, nil
 	}
 	if page < 1 {
 		page = 1
 	}
-	body, err := c.getWbiJSON(ctx, "https://api.bilibili.com/x/web-interface/wbi/search/type", map[string]string{
+	body, err := c.GetWbiJSON(ctx, "https://api.bilibili.com/x/web-interface/wbi/search/type", map[string]string{
 		"search_type": "video",
 		"keyword":     keyword,
 		"page":        strconv.Itoa(page),
@@ -376,13 +378,13 @@ func (c *BiliAPIClient) SearchVideos(ctx context.Context, keyword string, page i
 		return nil, err
 	}
 
-	items := make([]SearchResultItem, 0, len(parsed.Data.Result))
+	items := make([]storage.SearchResultItem, 0, len(parsed.Data.Result))
 	for _, r := range parsed.Data.Result {
 		if r.Bvid == "" {
 			continue
 		}
 		cleanTitle := strings.TrimSpace(html.UnescapeString(htmlTagRe.ReplaceAllString(r.Title, "")))
-		items = append(items, SearchResultItem{
+		items = append(items, storage.SearchResultItem{
 			Bvid:            r.Bvid,
 			Title:           cleanTitle,
 			Author:          r.Author,
@@ -395,9 +397,9 @@ func (c *BiliAPIClient) SearchVideos(ctx context.Context, keyword string, page i
 	return items, nil
 }
 
-func (c *BiliAPIClient) GetVideoDetail(ctx context.Context, bvid string) (*VideoAlbumDetail, error) {
+func (c *Client) GetVideoDetail(ctx context.Context, bvid string) (*storage.VideoAlbumDetail, error) {
 	_ = c.ensureBuvid(ctx, false)
-	req, err := c.newRequest(ctx, http.MethodGet, "https://api.bilibili.com/x/web-interface/view?bvid="+url.QueryEscape(bvid))
+	req, err := c.NewRequest(ctx, http.MethodGet, "https://api.bilibili.com/x/web-interface/view?bvid="+url.QueryEscape(bvid))
 	if err != nil {
 		return nil, err
 	}
@@ -448,12 +450,12 @@ func (c *BiliAPIClient) GetVideoDetail(ctx context.Context, bvid string) (*Video
 		if msg == "" {
 			msg = fmt.Sprintf("获取视频信息失败 (%d)", parsed.Code)
 		}
-		return nil, &BiliAPIError{Code: parsed.Code, Message: msg}
+		return nil, &APIError{Code: parsed.Code, Message: msg}
 	}
 
 	d := parsed.Data
 	mainCover := normalizeImageURL(d.Pic)
-	detail := &VideoAlbumDetail{
+	detail := &storage.VideoAlbumDetail{
 		Bvid:       d.Bvid,
 		Title:      d.Title,
 		Author:     d.Owner.Name,
@@ -473,7 +475,7 @@ func (c *BiliAPIClient) GetVideoDetail(ctx context.Context, bvid string) (*Video
 			if dur <= 0 {
 				dur = d.Duration
 			}
-			detail.Tracks = append(detail.Tracks, TrackItem{
+			detail.Tracks = append(detail.Tracks, storage.TrackItem{
 				Bvid:       d.Bvid,
 				Cid:        p.Cid,
 				Title:      part,
@@ -491,7 +493,7 @@ func (c *BiliAPIClient) GetVideoDetail(ctx context.Context, bvid string) (*Video
 		if strings.TrimSpace(seasonTitle) == "" {
 			seasonTitle = d.Title
 		}
-		var tracks []TrackItem
+		var tracks []storage.TrackItem
 		for _, sec := range d.UgcSeason.Sections {
 			for _, ep := range sec.Episodes {
 				if ep.Bvid == "" || ep.Cid <= 0 {
@@ -505,7 +507,7 @@ func (c *BiliAPIClient) GetVideoDetail(ctx context.Context, bvid string) (*Video
 				if strings.TrimSpace(epTitle) == "" {
 					epTitle = d.Title
 				}
-				tracks = append(tracks, TrackItem{
+				tracks = append(tracks, storage.TrackItem{
 					Bvid:       ep.Bvid,
 					Cid:        ep.Cid,
 					Title:      epTitle,
@@ -533,7 +535,7 @@ func (c *BiliAPIClient) GetVideoDetail(ctx context.Context, bvid string) (*Video
 				}
 			}
 			if matched < 0 {
-				tracks = append([]TrackItem{{
+				tracks = append([]storage.TrackItem{{
 					Bvid:       d.Bvid,
 					Cid:        d.Cid,
 					Title:      d.Title,
@@ -552,7 +554,7 @@ func (c *BiliAPIClient) GetVideoDetail(ctx context.Context, bvid string) (*Video
 		}
 	}
 
-	detail.Tracks = []TrackItem{{
+	detail.Tracks = []storage.TrackItem{{
 		Bvid:       d.Bvid,
 		Cid:        d.Cid,
 		Title:      d.Title,
@@ -564,7 +566,7 @@ func (c *BiliAPIClient) GetVideoDetail(ctx context.Context, bvid string) (*Video
 	return detail, nil
 }
 
-func (c *BiliAPIClient) GetAudioStreamURL(ctx context.Context, bvid string, cid int64, forceRefresh bool) (AudioStreamInfo, error) {
+func (c *Client) GetAudioStreamURL(ctx context.Context, bvid string, cid int64, forceRefresh bool) (AudioStreamInfo, error) {
 	key := fmt.Sprintf("%s:%d", bvid, cid)
 	if !forceRefresh {
 		c.cacheMu.RLock()
@@ -575,7 +577,7 @@ func (c *BiliAPIClient) GetAudioStreamURL(ctx context.Context, bvid string, cid 
 		c.cacheMu.RUnlock()
 	}
 
-	body, err := c.getWbiJSON(ctx, "https://api.bilibili.com/x/player/wbi/playurl", map[string]string{
+	body, err := c.GetWbiJSON(ctx, "https://api.bilibili.com/x/player/wbi/playurl", map[string]string{
 		"bvid":  bvid,
 		"cid":   strconv.FormatInt(cid, 10),
 		"fnval": "16",
@@ -669,7 +671,7 @@ func (c *BiliAPIClient) GetAudioStreamURL(ctx context.Context, bvid string, cid 
 		codec = "MP4"
 	}
 	if bestURL == "" {
-		return AudioStreamInfo{}, &BiliAPIError{Code: -404, Message: "未获取到可播放的音频流"}
+		return AudioStreamInfo{}, &APIError{Code: -404, Message: "未获取到可播放的音频流"}
 	}
 
 	kbps := 128
@@ -711,7 +713,7 @@ func (c *BiliAPIClient) GetAudioStreamURL(ctx context.Context, bvid string, cid 
 	return info, nil
 }
 
-func (c *BiliAPIClient) TryGetCachedAudioQuality(bvid string, cid int64) (AudioStreamInfo, bool) {
+func (c *Client) TryGetCachedAudioQuality(bvid string, cid int64) (AudioStreamInfo, bool) {
 	c.cacheMu.RLock()
 	defer c.cacheMu.RUnlock()
 	info, ok := c.audioCache[fmt.Sprintf("%s:%d", bvid, cid)]

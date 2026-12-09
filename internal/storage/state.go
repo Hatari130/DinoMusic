@@ -1,4 +1,4 @@
-package main
+package storage
 
 import (
 	"encoding/json"
@@ -59,13 +59,13 @@ type AppState struct {
 	Settings     AppSettings    `json:"settings"`
 }
 
-type AppStateStore struct {
+type Store struct {
 	mu       sync.Mutex
 	filePath string
 	state    AppState
 }
 
-func getAppDataDir() string {
+func AppDataDir() string {
 	dir, err := os.UserConfigDir()
 	if err != nil || dir == "" {
 		dir = os.Getenv("APPDATA")
@@ -75,9 +75,8 @@ func getAppDataDir() string {
 	return full
 }
 
-func NewAppStateStore() *AppStateStore {
-	statePath := filepath.Join(getAppDataDir(), "state.json")
-	// 平滑迁移旧版 BiliTray 歌单与配置，避免用户数据丢失
+func NewStore() *Store {
+	statePath := filepath.Join(AppDataDir(), "state.json")
 	if _, err := os.Stat(statePath); os.IsNotExist(err) {
 		if cfgDir, err2 := os.UserConfigDir(); err2 == nil && cfgDir != "" {
 			oldPath := filepath.Join(cfgDir, "BiliTray", "state.json")
@@ -86,23 +85,21 @@ func NewAppStateStore() *AppStateStore {
 			}
 		}
 	}
-	s := &AppStateStore{
-		filePath: statePath,
-	}
+	s := &Store{filePath: statePath}
 	s.state = s.loadFromDisk()
 	return s
 }
 
-func (s *AppStateStore) GetSnapshot() AppState {
+func (s *Store) GetSnapshot() AppState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.state
 }
 
-func (s *AppStateStore) Save(st AppState) {
+func (s *Store) Save(st AppState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ensureStateDefaults(&st)
+	ensureDefaults(&st)
 	s.state = st
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
@@ -114,11 +111,11 @@ func (s *AppStateStore) Save(st AppState) {
 	}
 }
 
-func (s *AppStateStore) loadFromDisk() AppState {
+func (s *Store) loadFromDisk() AppState {
 	var st AppState
 	if raw, err := os.ReadFile(s.filePath); err == nil {
 		if json.Unmarshal(raw, &st) == nil {
-			ensureStateDefaults(&st)
+			ensureDefaults(&st)
 			return st
 		}
 	}
@@ -128,15 +125,15 @@ func (s *AppStateStore) loadFromDisk() AppState {
 		LoopMode:     "list",
 		Settings:     AppSettings{Skin: "vinyl"},
 	}
-	ensureStateDefaults(&st)
+	ensureDefaults(&st)
 	return st
 }
 
-func ensureStateDefaults(st *AppState) {
+func ensureDefaults(st *AppState) {
 	if st.Queue == nil {
 		st.Queue = []TrackItem{}
 	}
-	if st.Playlists == nil || len(st.Playlists) == 0 {
+	if len(st.Playlists) == 0 {
 		st.Playlists = []UserPlaylist{
 			{ID: "favorites", Name: "我喜欢的音乐", Tracks: []TrackItem{}},
 		}

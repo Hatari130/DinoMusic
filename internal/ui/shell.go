@@ -1,7 +1,6 @@
-package main
+package ui
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -14,15 +13,11 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/Hatari130/DinoMusic/internal/storage"
 	"github.com/jchv/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 )
 
-//go:embed assets/dino_idle.ico
-var dinoIdleICO []byte
-
-//go:embed assets/dino_playing.ico
-var dinoPlayingICO []byte
 
 const (
 	logicalWidth  = 340
@@ -191,6 +186,7 @@ type notifyIconData struct {
 
 type TrayApp struct {
 	baseURL             string
+	appDataDir          string
 	hwnd                uintptr
 	chromium            *edge.Chromium
 	webViewReady        bool
@@ -205,7 +201,7 @@ type TrayApp struct {
 
 var activeApp *TrayApp
 
-func RunWin32Shell(baseURL string) {
+func Run(baseURL, appDataDir string, dinoIdleICO, dinoPlayingICO []byte) {
 	runtime.LockOSThread()
 
 	// 启用 Per-Monitor V2 DPI 感知
@@ -216,7 +212,7 @@ func RunWin32Shell(baseURL string) {
 	// WebView2 启动参数：限制 10MB 缓存并禁止后台组件更新
 	_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disk-cache-size=10485760 --media-cache-size=10485760 --disable-component-update")
 
-	app := &TrayApp{baseURL: baseURL}
+	app := &TrayApp{baseURL: baseURL, appDataDir: appDataDir}
 	activeApp = app
 
 	app.idleIcon = loadIconFromBytes(dinoIdleICO)
@@ -294,7 +290,7 @@ func (a *TrayApp) ensureWebView() {
 	}()
 
 	ch := edge.NewChromium()
-	ch.DataPath = filepath.Join(getAppDataDir(), "WebView2")
+	ch.DataPath = filepath.Join(a.appDataDir, "WebView2")
 	ch.MessageCallback = a.handleWebMessage
 	ch.NavigationCompletedCallback = func(_ *edge.ICoreWebView2, _ *edge.ICoreWebView2NavigationCompletedEventArgs) {
 		if a.pendingFocusSearch {
@@ -473,7 +469,7 @@ func (a *TrayApp) showContextMenu() {
 		playLabel = "❚❚  暂停"
 	}
 	autoLabel := "○  开机自启"
-	if IsAutoStartEnabled() {
+	if storage.IsAutoStartEnabled() {
 		autoLabel = "✓  开机自启（已开启）"
 	}
 
@@ -508,7 +504,7 @@ func (a *TrayApp) showContextMenu() {
 	case menuSearch:
 		a.showAndFocusSearch()
 	case menuAutoStart:
-		_ = SetAutoStartEnabled(!IsAutoStartEnabled())
+		_ = storage.SetAutoStartEnabled(!storage.IsAutoStartEnabled())
 	case menuExit:
 		_, _, _ = procDestroyWindow.Call(a.hwnd)
 	}
@@ -524,7 +520,7 @@ func appendMenuItem(hMenu uintptr, flags uint32, id uintptr, text string) {
 }
 
 func logCrash(r any) {
-	p := filepath.Join(getAppDataDir(), "crash.log")
+	p := filepath.Join(storage.AppDataDir(), "crash.log")
 	content := fmt.Sprintf("[%s] PANIC: %v\n%s\n\n", time.Now().Format(time.RFC3339), r, string(debug.Stack()))
 	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err == nil {
