@@ -15,6 +15,10 @@
 
 [立即下载 Releases](https://github.com/Hatari130/DinoMusic/releases) · [功能亮点](#-核心特性) · [从源码构建](#-从源码构建)
 
+<br />
+
+<img src="assets/preview.png" alt="DinoMusic 4套物理设备皮肤与纯粹歌词模式预览" width="100%" />
+
 </div>
 
 ---
@@ -23,7 +27,7 @@
 
 - **🪶 极致轻量，双击即用**：纯 Go (`CGO_ENABLED=0`) + Win32 DWM + WebView2 构建，单文件 **`DinoMusic.exe` 仅 ~8.1 MB**，无需安装 `.NET` / `Node.js` 等任何运行环境。
 - **🪟 真正全透明无黑底**：基于 Win32 `DwmExtendFrameIntoClientArea` 与 `WebView2` 透明合成，未悬停时无任何矩形黑底与按钮干扰，直接悬浮在桌面上。
-- **🎚️ 5 种纯粹悬浮展示模式**（一键切换并自动记忆）：
+- **🎚️ 4 套悬浮物理设备皮肤 + 纯粹歌词模式**（一键切换并自动记忆）：
 
 | 模式 | 设计灵感与物理细节 |
 | :--- | :--- |
@@ -98,7 +102,7 @@ DinoMusic/
 │   ├── server/                 # 本地同源 HTTP 代理服务
 │   ├── storage/                # state.json 持久化与开机自启
 │   └── ui/                     # 纯 Win32 DWM 透明窗、WebView2、托盘与热键
-├── web/                        # 原生前端（5 套悬浮皮肤 / 交互逻辑）
+├── web/                        # 原生前端（4 套设备皮肤 + 纯粹歌词模式）
 ├── embed.go                    # 静态资源与图标内嵌声明
 ├── LICENSE
 └── README.md
