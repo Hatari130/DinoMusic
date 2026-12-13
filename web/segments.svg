@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="16" viewBox="0 0 100 16" fill="none" stroke="white" stroke-width="1.8">
+  <path transform="translate(0)" d="M1.2 1H8.8M9 1.4V7.7M9 8.3V14.6M8.8 15H1.2M1 14.6V8.3M1 7.7V1.4"/>
+  <path transform="translate(10)" d="M9 1.4V7.7M9 8.3V14.6"/>
+  <path transform="translate(20)" d="M1.2 1H8.8M9 1.4V7.7M8.8 15H1.2M1 14.6V8.3M1.2 8H8.8"/>
+  <path transform="translate(30)" d="M1.2 1H8.8M9 1.4V7.7M9 8.3V14.6M8.8 15H1.2M1.2 8H8.8"/>
+  <path transform="translate(40)" d="M9 1.4V7.7M9 8.3V14.6M1 7.7V1.4M1.2 8H8.8"/>
+  <path transform="translate(50)" d="M1.2 1H8.8M9 8.3V14.6M8.8 15H1.2M1 7.7V1.4M1.2 8H8.8"/>
+  <path transform="translate(60)" d="M1.2 1H8.8M9 8.3V14.6M8.8 15H1.2M1 14.6V8.3M1 7.7V1.4M1.2 8H8.8"/>
+  <path transform="translate(70)" d="M1.2 1H8.8M9 1.4V7.7M9 8.3V14.6"/>
+  <path transform="translate(80)" d="M1.2 1H8.8M9 1.4V7.7M9 8.3V14.6M8.8 15H1.2M1 14.6V8.3M1 7.7V1.4M1.2 8H8.8"/>
+  <path transform="translate(90)" d="M1.2 1H8.8M9 1.4V7.7M9 8.3V14.6M8.8 15H1.2M1 7.7V1.4M1.2 8H8.8"/>
+</svg>

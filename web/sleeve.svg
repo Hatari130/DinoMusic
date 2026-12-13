@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+  <title>落日海岸 · DinoMusic</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#dd4134"/>
+      <stop offset=".62" stop-color="#ff8147"/>
+      <stop offset="1" stop-color="#ffc46e"/>
+    </linearGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#408783"/>
+      <stop offset="1" stop-color="#0b3540"/>
+    </linearGradient>
+    <clipPath id="sun">
+      <circle cx="127" cy="101" r="59"/>
+    </clipPath>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h300v178H0z"/>
+  <circle fill="#fff0bb" cx="127" cy="101" r="59"/>
+  <path clip-path="url(#sun)" fill="#ff9b55" d="M60 109h140v2H60zm0 10h140v3H60zm0 11h140v4H60zm0 11h140v5H60zm0 11h140v6H60z"/>
+  <path fill="#f7b064" d="M0 95h49l9 2h39l3 2H0zM180 78h20l5-2h95v3H180zM163 84h74v1h-74z"/>
+  <path fill="#b35b43" d="M0 118l34 9 9 6 33 2 49 22H0zM128 162l69-28 27-2 29-15 47-5v65z"/>
+  <path fill="#73403a" d="M0 105l57 48 25 4 13 5H0zM148 163l38-11 24-3 61-35 29-3v59z"/>
+  <path fill="url(#sea)" d="M0 160h300v140H0z"/>
+  <path fill="#ffd690" d="M83 160h96l-32 3H86l28-2zm17 7h55l-10 2h-45zm-16 6h49l20 2H92zm18 7h53l-14 2H99zm-13 8h35l14 2H96zm16 9h52l-29 2h-26zm-14 9h38l-9 2H87z"/>
+  <path fill="#1c4444" d="M300 123l-26 5-24 19-32 6-16 8-17 2 14 3 65 2-12 4h48z"/>
+  <path fill="#15353b" d="M0 119l28 7 21 21 22 6 13 10 19 4-37 2 11 5H42l-42 9z"/>
+  <path fill="#8db9a0" d="M0 188l65-7 24 2zm142 32l115-25 43-1v5zM4 235l98-29 6 1zm130 0l70-20-8 6zm-46 24l120-35-30 14z"/>
+  <path fill="#102931" d="M300 174l-45 6-10 6-55 13 35-2-36 12 41-5-56 20 31-1-38 20-87 57h220z"/>
+  <path fill="#112a30" d="M0 191l33 12 9 9 23 3 40 20 12 2 79 63H0z"/>
+  <g fill="none" stroke="#422b2a" stroke-linecap="round" stroke-width="4">
+    <path d="M193 98q10 1 15 9 3-10 16-15M223 65q7 1 11 6l12-11M222 114l8 4 6-7"/>
+  </g>
+</svg>

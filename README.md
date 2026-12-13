@@ -9,15 +9,15 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-e8444e.svg?style=flat-square)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078d4.svg?style=flat-square)](https://github.com/Hatari130/DinoMusic/releases)
 [![Go](https://img.shields.io/badge/Built%20with-Go%20%2B%20WebView2-00ADD8.svg?style=flat-square)](https://go.dev/)
-[![Size](https://img.shields.io/badge/Single%20EXE-~8.1%20MB-2ea44f.svg?style=flat-square)](https://github.com/Hatari130/DinoMusic/releases)
+[![Size](https://img.shields.io/badge/Single%20EXE-~8.2%20MiB-2ea44f.svg?style=flat-square)](https://github.com/Hatari130/DinoMusic/releases)
 
-*平时静默藏身右下角托盘，点开就是一台赤裸悬浮在桌面的物理音频设备；鼠标悬停时搜索、进度与歌单才优雅浮现。*
+*点击托盘里的小恐龙，把一台迷你播放器放到桌面上。鼠标移入时显示搜索、进度与歌单，移开后只留下设备本身。*
 
-[立即下载 Releases](https://github.com/Hatari130/DinoMusic/releases) · [功能亮点](#-核心特性) · [从源码构建](#-从源码构建)
+[下载 Windows 版](https://github.com/Hatari130/DinoMusic/releases/latest/download/DinoMusic.exe) · [10 秒动效预览](https://github.com/Hatari130/DinoMusic/releases/download/v1.1.0/DinoMusic-Preview.mp4) · [版本说明](https://github.com/Hatari130/DinoMusic/releases/latest) · [从源码构建](#-从源码构建)
 
 <br />
 
-<img src="assets/preview.png" alt="DinoMusic 4套物理设备皮肤与纯粹歌词模式预览" width="100%" />
+<img src="assets/preview.png" alt="DinoMusic 的壁挂 CD 机、线性黑胶机、复古磁带、胡桃木音响，以及悬停控制区和同步歌词示例" width="100%" />
 
 </div>
 
@@ -25,17 +25,19 @@
 
 ## ✨ 核心特性
 
-- **🪶 极致轻量，双击即用**：纯 Go (`CGO_ENABLED=0`) + Win32 DWM + WebView2 构建，单文件 **`DinoMusic.exe` 仅 ~8.1 MB**，无需安装 `.NET` / `Node.js` 等任何运行环境。
+- **🪶 极致轻量，双击即用**：纯 Go (`CGO_ENABLED=0`) + Win32 DWM + WebView2 构建，单文件 **`DinoMusic.exe` 约 8.2 MiB**，无需安装 `.NET` 或 `Node.js`。
 - **🪟 真正全透明无黑底**：基于 Win32 `DwmExtendFrameIntoClientArea` 与 `WebView2` 透明合成，未悬停时无任何矩形黑底与按钮干扰，直接悬浮在桌面上。
 - **🎚️ 4 套悬浮物理设备皮肤 + 纯粹歌词模式**（一键切换并自动记忆）：
 
 | 模式 | 设计灵感与物理细节 |
 | :--- | :--- |
-| **黑胶机** | 致敬 **B&O Beogram 4000** —— 限量半透明主色彩胶 + 静止双道彩虹光学衍射 + 直切式线性双臂随进度真实直线推进 + `2700K` 暖琥珀呼吸灯 |
-| **CD 机** | 致敬 **MUJI × Sony** —— 透明磨砂悬浮机身 + 高反光全息镭射光盘 + 随进度直线移动的红光激光读取头 |
-| **磁带机** | 致敬 **Sony Walkman** —— 半透明染色卡带外壳 + 双齿轮同步旋转 + **左右磁带卷厚度随播放进度真实一减一增** |
-| **复古音响** | 致敬 **Braun 桌面监听** —— 拉丝金属顶板 + 脉冲低音振膜 + **随音量实时旋转角度的金属旋钮** |
+| **CD 机** | 暖白壁挂机身搭配橙色拉绳，银色盘面保留虹彩反光。七段数字窗显示播放时间，红色读头随进度向外移动。 |
+| **黑胶机** | 黑色唱纹衬托旋转的封面，线性双臂沿滑轨向内推进。琥珀色盘缘标记进度，暂停时唱头归位。 |
+| **磁带** | 烟灰色外壳与复古条纹纸标。歌名印在标签上，左右带卷随播放进度改变厚度，卷得越满转得越慢。 |
+| **音响** | 胡桃木箱体搭配金属面板。旋钮指示音量，VU 表针跟随音乐强弱摆动，振膜响应低频。 |
 | **纯粹歌词** | 全屏透明上下渐隐自动滚动歌词（优先 B 站字幕 + 严格标题校验 LRC，宁缺毋滥不硬塞错词，点击任意一句跳转进度） |
+
+四台设备都能显示当前曲目的封面，封面缺失或加载失败时使用内置的「落日海岸」插画。开启系统的减少动态效果设置后，旋转和表针动画会停用。若 WebView2 不支持音频流分析，音响仍会显示播放指示灯和音量，音乐照常播放。
 
 - **🎵 完整 B 站音乐链路**：
   - 免登录自动维护 `buvid3/4` 与 WBI 签名，支持关键词防抖搜索、直接粘贴 `BV号` / 视频链接；
@@ -75,13 +77,13 @@
 
 ## 🛠️ 从源码构建
 
-仅需安装 **Go 1.22+**（无需 GCC / CGO / Visual Studio）：
+本版本使用 **Go 1.27.4** 构建，工具链版本见 [go.mod](go.mod)。无需 GCC 或 Visual Studio。
 
 ```powershell
 git clone https://github.com/Hatari130/DinoMusic.git
 cd DinoMusic
 
-# 打包单文件绿色版（~8.1 MB，已内置前端资源与恐龙图标）
+# 打包单文件绿色版（约 8.2 MiB，已内置前端资源与恐龙图标）
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags="-H windowsgui -s -w" -o dist\DinoMusic.exe ./cmd/dinomusic
 ```

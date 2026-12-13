@@ -388,6 +388,10 @@ func (a *TrayApp) hidePopover() {
 	if a.isVisible() {
 		log.Println("hidePopover hiding window")
 		_, _, _ = procShowWindow.Call(a.hwnd, swHide)
+		// 同步 WebView2 的可见性，让页面停止频谱分析，音频仍在后台播放。
+		if a.chromium != nil {
+			_ = a.chromium.Hide()
+		}
 	}
 }
 

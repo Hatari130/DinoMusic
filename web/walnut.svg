@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="576" height="444" viewBox="0 0 288 222">
+  <filter id="veneer" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".014 .48" numOctaves="3" seed="5" result="grain"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".008 .023" numOctaves="3" seed="17" result="knots"/>
+    <feDisplacementMap in="grain" in2="knots" scale="20" xChannelSelector="G" yChannelSelector="R"/>
+    <feColorMatrix type="saturate" values="0"/>
+    <feComponentTransfer>
+      <feFuncR type="table" tableValues=".19 .34 .36 .56 .67 .62 .71 .78 .95"/>
+      <feFuncG type="table" tableValues=".09 .14 .18 .27 .36 .29 .4 .45 .71"/>
+      <feFuncB type="table" tableValues=".04 .05 .06 .13 .18 .135 .2 .25 .42"/>
+      <feFuncA type="linear" slope="0" intercept="1"/>
+    </feComponentTransfer>
+  </filter>
+  <path filter="url(#veneer)" d="M-16-16h320v254H-16z"/>
+</svg>

@@ -43,18 +43,21 @@
     searchStatus: document.getElementById("searchStatus"),
     searchBody: document.getElementById("searchBody"),
     autoHideSwitch: document.getElementById("autoHideSwitch"),
-    ambientCover: document.getElementById("ambientCover"),
     coverWrap: document.getElementById("coverWrap"),
     rimArc: document.getElementById("rimArc"),
     coverImg: document.getElementById("coverImg"),
-    coverPlaceholder: document.getElementById("coverPlaceholder"),
+    cdTime: document.getElementById("cdTime"),
     syncCoverImgs: Array.from(document.querySelectorAll("[data-sync-cover]")),
     skinPanels: Array.from(document.querySelectorAll("[data-skin-panel]")),
     skinChips: Array.from(document.querySelectorAll("[data-skin-choice]")),
     cassetteTitle: document.getElementById("cassetteTitle"),
-    tapePackLeft: document.getElementById("tapePackLeft"),
-    tapePackRight: document.getElementById("tapePackRight"),
+    reels: Array.from(document.querySelectorAll(".tape-reel-slot"), (slot) => ({
+      pack: slot.querySelector(".tape-pack"),
+      hub: slot.querySelector(".tape-hub")
+    })),
     speakerVolKnob: document.getElementById("speakerVolKnob"),
+    meterNeedle: document.querySelector(".meter-needle"),
+    wooferCone: document.querySelector(".woofer-cone"),
     stageLyricsContainer: document.getElementById("stageLyricsContainer"),
     titleMarqueeBox: document.getElementById("titleMarqueeBox"),
     titleMarqueeTrack: document.getElementById("titleMarqueeTrack"),
@@ -96,6 +99,8 @@
   let saveStateTimer = null;
   let toastTimer = null;
   let playRequestSeq = 0;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let stopMeter = null;
 
   // ==================== 宿主桥接 ====================
   function postToHost(payload) {
@@ -210,28 +215,14 @@
       }
 
       if (wSum > 0) {
-        let r = Math.round(rSum / wSum);
-        let g = Math.round(gSum / wSum);
-        let b = Math.round(bSum / wSum);
-        // 约束亮度，避免深色界面下高亮主色太暗
-        const maxC = Math.max(r, g, b);
-        if (maxC < 145 && maxC > 0) {
-          const boost = 145 / maxC;
-          r = Math.min(245, Math.round(r * boost));
-          g = Math.min(245, Math.round(g * boost));
-          b = Math.min(245, Math.round(b * boost));
-        }
-        document.documentElement.style.setProperty("--accent-r", String(r));
-        document.documentElement.style.setProperty("--accent-g", String(g));
-        document.documentElement.style.setProperty("--accent-b", String(b));
-
-        // 调制限量半透明彩胶专属宝石深色（防止过白/发灰，呈现酒红/琥珀/松石/午夜蓝高级质感）
-        const vr = Math.max(24, Math.min(132, Math.round(r * 0.52)));
-        const vg = Math.max(24, Math.min(132, Math.round(g * 0.52)));
-        const vb = Math.max(28, Math.min(142, Math.round(b * 0.54)));
-        document.documentElement.style.setProperty("--vinyl-r", String(vr));
-        document.documentElement.style.setProperty("--vinyl-g", String(vg));
-        document.documentElement.style.setProperty("--vinyl-b", String(vb));
+        const rgb = [rSum / wSum, gSum / wSum, bSum / wSum];
+        // 只给深色面板上的控件补光，唱片仍使用原始封面色。
+        const luma = .299 * rgb[0] + .587 * rgb[1] + .114 * rgb[2];
+        const lift = Math.max(0, (165 - luma) / (255 - luma));
+        const style = document.documentElement.style;
+        const bright = rgb.map((value) => Math.round(value + (255 - value) * lift));
+        style.setProperty("--accent-rgb", bright.join(", "));
+        style.setProperty("--record-ink", rgb.map((value) => Math.round(value * .52)).join(" "));
       }
     } catch {
       // 保持当前主题色
@@ -549,6 +540,7 @@
     const inputFocused = document.activeElement === els.searchInput;
     const keepVisible = searchOpen || state.drawerOpen || inputFocused;
     els.app.classList.toggle("ui-active", keepVisible);
+    syncSpeakerMeter();
   }
 
   function openDrawer(tab) {
@@ -680,8 +672,6 @@
     });
   }
 
-  const RIM_CIRCUMFERENCE = 2 * Math.PI * 122;
-
   function applySkin(skinName, save = true) {
     const valid = ["vinyl", "cd", "cassette", "speaker"];
     const skin = valid.includes(skinName) ? skinName : "vinyl";
@@ -700,35 +690,151 @@
 
   function syncStageView() {
     const activePanel = state.lyricsMode ? "lyrics" : (state.settings.skin || "vinyl");
+    const switching = els.coverWrap.dataset.skin !== activePanel;
     els.coverWrap.dataset.skin = activePanel;
+    if (state.lyricsMode) {
+      els.coverWrap.removeAttribute("role");
+      els.coverWrap.removeAttribute("tabindex");
+      els.coverWrap.removeAttribute("aria-label");
+    } else {
+      els.coverWrap.setAttribute("role", "button");
+      els.coverWrap.tabIndex = 0;
+      els.coverWrap.setAttribute("aria-label", "播放或暂停");
+    }
 
     els.skinPanels.forEach((panel) => {
       panel.classList.toggle("hidden", panel.dataset.skinPanel !== activePanel);
     });
+    if (switching) {
+      // 切换设备时直接采用新机身的悬停比例，仅保留机身自己的淡入动画。
+      els.coverWrap.getAnimations().find((a) => a.transitionProperty === "transform")?.finish();
+    }
     els.skinChips.forEach((chip) => {
-      chip.classList.toggle("active", !state.lyricsMode && chip.dataset.skinChoice === state.settings.skin);
+      const selected = chip.dataset.skinChoice === activePanel;
+      chip.classList.toggle("active", selected);
+      chip.setAttribute("aria-pressed", String(selected));
     });
     if (els.lyricsToggleBtn) {
       els.lyricsToggleBtn.classList.toggle("active", state.lyricsMode);
+      els.lyricsToggleBtn.setAttribute("aria-pressed", String(state.lyricsMode));
     }
     if (state.lyricsMode) {
       renderStageLyrics();
+    } else if (activePanel === "cassette") {
+      updateReels(Number(els.progressSlider.value) / 1000);
+    } else if (activePanel === "cd") {
+      renderCdTime(els.currentTimeLabel.textContent);
+    }
+    syncSpeakerMeter();
+  }
+
+  // 只分析当前播放器的副本。原始 audio 直连系统输出，不经过 AudioContext。
+  function syncSpeakerMeter() {
+    const active = els.coverWrap.dataset.skin === "speaker" && !document.hidden &&
+      !state.drawerOpen && els.searchView.classList.contains("hidden") &&
+      !reducedMotion.matches && !state.isLoadingAudio && !els.audio.paused &&
+      !els.audio.ended && !els.audio.error && els.audio.volume > 0;
+    if (!active) {
+      stopMeter?.();
+      stopMeter = null;
+    } else if (!stopMeter && els.audio.captureStream && window.AudioContext) {
+      stopMeter = startSpeakerMeter();
     }
   }
 
-  function updateTurntableProgress(ratio) {
+  function startSpeakerMeter() {
+    let context, stream, source, frame;
+    function stop() {
+      cancelAnimationFrame(frame);
+      source?.disconnect();
+      stream?.getTracks().forEach((track) => track.stop());
+      context?.close().catch(() => {});
+      els.meterNeedle.style.removeProperty("--needle-deg");
+      els.wooferCone.style.removeProperty("--cone-scale");
+    }
+
+    try {
+      stream = els.audio.captureStream();
+      context = new AudioContext();
+      source = context.createMediaStreamSource(stream);
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      const lowPass = 1 - Math.exp(-2 * Math.PI * 180 / context.sampleRate);
+      let last = 0, level = 0;
+
+      function draw(now) {
+        frame = requestAnimationFrame(draw);
+        const dt = now - last;
+        if (dt < 1000 / 30) return;
+        last = now;
+        analyser.getFloatTimeDomainData(samples);
+
+        // 指针读取整段均方根电平，振膜只响应低频分量。
+        let energy = 0, bass = 0, low = 0;
+        for (const sample of samples) {
+          energy += sample * sample;
+          low += lowPass * (sample - low);
+          bass += low * low;
+        }
+        const gain = els.audio.volume / Math.sqrt(samples.length);
+        const target = Math.min(1, Math.sqrt(energy) * gain * 3.5);
+        const excursion = Math.min(1, Math.sqrt(bass) * gain * 5);
+        // 上升快、回落慢，避免瞬时峰值让表针抖动。
+        level += (target - level) * (1 - Math.exp(-dt / (target > level ? 90 : 230)));
+        els.meterNeedle.style.setProperty("--needle-deg", `${(level * 104 - 52).toFixed(1)}deg`);
+        els.wooferCone.style.setProperty("--cone-scale", (1 + .055 * excursion).toFixed(3));
+      }
+      frame = requestAnimationFrame(draw);
+      return stop;
+    } catch {
+      // 部分 WebView2 不提供媒体流分析，保留静态表盘和播放指示灯。
+      stop();
+      return null;
+    }
+  }
+
+  function updateReels(ratio) {
+    // 空轴半径 20px，满卷半径 38px。面积与带长成正比，角速度与半径成反比。
+    const core = 20 / 38;
+    els.reels.forEach((reel, index) => {
+      const amount = index === 0 ? 1 - ratio : ratio;
+      const radius = Math.sqrt(core ** 2 + amount * (1 - core ** 2));
+      reel.pack.style.setProperty("--tape-scale", radius.toFixed(4));
+      // 改变转速而不跳转当前相位。
+      if (reducedMotion.matches) return;
+      if (!reel.spin || reel.spin.playState === "idle") {
+        reel.spin = reel.hub.getAnimations().find((a) => a.animationName === "spinDisc");
+      }
+      reel.spin?.updatePlaybackRate(1 / radius);
+    });
+  }
+
+  function renderCdTime(time) {
+    // 数码管只更新变化的位。长音频自动增加小时位。
+    if (els.cdTime.children.length !== time.length) {
+      els.cdTime.replaceChildren(...Array.from(time, () => document.createElement("span")));
+    }
+    Array.from(els.cdTime.children).forEach((digit, index) => {
+      if (digit.textContent === time[index]) return;
+      digit.textContent = time[index];
+      digit.classList.toggle("colon", time[index] === ":");
+      if (time[index] !== ":") digit.style.setProperty("--digit", time[index]);
+    });
+  }
+
+  function updateTurntableProgress(ratio, seconds) {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
-    document.documentElement.style.setProperty("--arm-progress", clamped.toFixed(4));
-    if (els.rimArc) {
-      els.rimArc.style.strokeDashoffset = (RIM_CIRCUMFERENCE * (1 - clamped)).toFixed(2);
+    const time = formatTime(seconds);
+    if (els.currentTimeLabel.textContent !== time) {
+      els.currentTimeLabel.textContent = time;
+      if (els.coverWrap.dataset.skin === "cd") renderCdTime(time);
     }
-    // 磁带左右卷物理厚度联动：播放越往后，左卷越薄、右卷越厚
-    if (els.tapePackLeft && els.tapePackRight) {
-      const leftScale = (1.04 - clamped * 0.46).toFixed(3);
-      const rightScale = (0.58 + clamped * 0.46).toFixed(3);
-      els.tapePackLeft.style.setProperty("--tape-scale", leftScale);
-      els.tapePackRight.style.setProperty("--tape-scale", rightScale);
-    }
+    els.progressSlider.style.setProperty("--pct", `${(clamped * 100).toFixed(2)}%`);
+    els.coverWrap.style.setProperty("--arm-progress", clamped.toFixed(4));
+    els.rimArc.style.strokeDashoffset = (1 - clamped).toFixed(5);
+    if (els.coverWrap.dataset.skin === "cassette") updateReels(clamped);
   }
 
   async function refreshAudioQualityBadge(track) {
@@ -746,52 +852,36 @@
     }
   }
 
+  // 切歌时先露出默认印刷图案，避免慢请求或无封面沿用上一首图片和配色。
+  function setCover(cover) {
+    const url = proxyImageUrl(cover);
+    if (url && els.coverImg.getAttribute("src") === url) return;
+    for (const img of [els.coverImg, ...els.syncCoverImgs]) {
+      img.classList.add("hidden");
+      img.removeAttribute("src");
+    }
+    document.documentElement.style.removeProperty("--accent-rgb");
+    document.documentElement.style.removeProperty("--record-ink");
+    if (url) els.coverImg.src = url;
+  }
+
   function renderCurrentTrackMeta(track) {
+    setCover(track?.cover);
+    els.progressSlider.value = "0";
+    updateTurntableProgress(0, 0);
+    els.durationLabel.textContent = formatTime(track?.duration || 0);
     if (els.qualityBadge) {
       els.qualityBadge.textContent = "";
       els.qualityBadge.classList.add("hidden");
     }
     if (!track) {
-      els.trackTitle.textContent = "搜一首 B 站音乐放上唱盘";
-      els.trackAuthor.textContent = "Alt+S 快捷搜歌 · 点击设备播停";
-      if (els.cassetteTitle) els.cassetteTitle.textContent = "DINOMUSIC HIGH BIAS";
-      els.coverImg.classList.add("hidden");
-      els.coverPlaceholder.classList.remove("hidden");
-      els.syncCoverImgs.forEach((img) => {
-        img.classList.add("hidden");
-        img.removeAttribute("src");
-      });
-      els.ambientCover.classList.remove("ready");
-      els.ambientCover.style.backgroundImage = "";
-      els.progressSlider.style.setProperty("--pct", "0%");
-      updateTurntableProgress(0);
-      updateMarquee();
-      updateFavButton();
-      syncHostAndMediaSession();
-      return;
-    }
-
-    els.trackTitle.textContent = track.title;
-    els.trackAuthor.textContent = track.author || "Bilibili";
-    if (els.cassetteTitle) els.cassetteTitle.textContent = track.title;
-    els.durationLabel.textContent = formatTime(track.duration || 0);
-
-    if (track.cover) {
-      const url = proxyImageUrl(track.cover);
-      if (els.coverImg.getAttribute("src") !== url) {
-        els.coverImg.onload = () => {
-          els.coverImg.classList.remove("hidden");
-          els.coverPlaceholder.classList.add("hidden");
-          els.syncCoverImgs.forEach((img) => {
-            img.src = url;
-            img.classList.remove("hidden");
-          });
-          els.ambientCover.style.backgroundImage = `url("${url}")`;
-          els.ambientCover.classList.add("ready");
-          extractAccentFromCover(els.coverImg);
-        };
-        els.coverImg.src = url;
-      }
+      els.trackTitle.textContent = "搜一首 B 站音乐";
+      els.trackAuthor.textContent = "Alt + S 搜索 · 点击设备播放或暂停";
+      els.cassetteTitle.textContent = "Dino Mixtape";
+    } else {
+      els.trackTitle.textContent = track.title;
+      els.trackAuthor.textContent = track.author || "Bilibili";
+      els.cassetteTitle.textContent = track.title;
     }
 
     updateMarquee();
@@ -823,6 +913,7 @@
   function updatePlayButtonUI() {
     const isPlaying = !els.audio.paused && !els.audio.ended;
     els.coverWrap.classList.toggle("playing", isPlaying);
+    syncSpeakerMeter();
 
     if (state.isLoadingAudio) {
       els.playIcon.classList.add("hidden");
@@ -868,6 +959,8 @@
     els.volumeSlider.value = String(pct);
     els.volumeSlider.style.setProperty("--pct", `${pct}%`);
     els.muteBtn.classList.toggle("active", state.muted || state.volume === 0);
+    els.muteBtn.setAttribute("aria-pressed", String(effective === 0));
+    syncSpeakerMeter();
     // 复古音响金属旋钮随音量真实旋转 (-135deg ~ +135deg)
     if (els.speakerVolKnob) {
       const deg = Math.round(-135 + effective * 270);
@@ -917,6 +1010,7 @@
   function updateFavButton() {
     const loved = isTrackFavorited(currentTrack());
     els.favBtn.classList.toggle("loved", loved);
+    els.favBtn.setAttribute("aria-pressed", String(loved));
     els.favBtn.title = loved ? "取消收藏" : "收藏到我喜欢的音乐";
   }
 
@@ -1039,9 +1133,17 @@
       box.appendChild(div);
     });
 
-    requestAnimationFrame(() => {
-      const activeNode = box.querySelector(".stage-lyric-line.active");
-      if (activeNode) activeNode.scrollIntoView({ block: "center" });
+    if (state.lyricsMode) {
+      requestAnimationFrame(() => centerLyric(box.querySelector(".stage-lyric-line.active"), false));
+    }
+  }
+
+  function centerLyric(node, smooth) {
+    if (!node || !state.lyricsMode) return;
+    const box = els.stageLyricsContainer;
+    box.scrollTo({
+      top: node.offsetTop - (box.clientHeight - node.offsetHeight) / 2,
+      behavior: smooth && !reducedMotion.matches ? "smooth" : "instant"
     });
   }
 
@@ -1065,9 +1167,7 @@
     if (!box) return;
     const nodes = box.querySelectorAll(".stage-lyric-line");
     nodes.forEach((n, i) => n.classList.toggle("active", i === idx));
-    if (state.lyricsMode && nodes[idx]) {
-      nodes[idx].scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+    centerLyric(nodes[idx], true);
   }
 
   function renderActiveTab() {
@@ -1312,6 +1412,23 @@
 
   // ==================== 事件绑定 ====================
   function bindEvents() {
+    reducedMotion.addEventListener("change", syncSpeakerMeter);
+    document.addEventListener("visibilitychange", syncSpeakerMeter);
+    els.coverImg.addEventListener("load", () => {
+      const url = proxyImageUrl(currentTrack()?.cover);
+      if (!url || els.coverImg.getAttribute("src") !== url) return;
+      els.coverImg.classList.remove("hidden");
+      for (const img of els.syncCoverImgs) {
+        img.src = url;
+        img.classList.remove("hidden");
+      }
+      extractAccentFromCover(els.coverImg);
+    });
+    els.coverImg.addEventListener("error", () => els.coverImg.removeAttribute("src"));
+    for (const img of els.syncCoverImgs) {
+      img.addEventListener("error", () => img.classList.add("hidden"));
+    }
+
     // 搜索框聚焦/失焦联动 hover 浮现层
     els.searchInput.addEventListener("focus", syncUiActiveState);
     els.searchInput.addEventListener("blur", () => setTimeout(syncUiActiveState, 120));
@@ -1346,6 +1463,7 @@
     els.pinBtn.addEventListener("click", () => {
       state.isPinned = !state.isPinned;
       els.pinBtn.classList.toggle("active", state.isPinned);
+      els.pinBtn.setAttribute("aria-pressed", String(state.isPinned));
       els.pinBtn.title = state.isPinned ? "已固定（点击取消固定）" : "固定窗口（不自动收起）";
       postToHost({ type: "pinChanged", pinned: state.isPinned });
     });
@@ -1358,7 +1476,8 @@
         postToHost({ type: "hide" });
         return;
       }
-      if (e.code === "Space" && document.activeElement?.tagName !== "INPUT") {
+      if ((e.code === "Space" && document.activeElement?.tagName !== "INPUT") ||
+          (e.key === "Enter" && e.target === els.coverWrap && !state.lyricsMode)) {
         e.preventDefault();
         togglePlayPause();
       }
@@ -1397,11 +1516,8 @@
     els.progressSlider.addEventListener("input", () => {
       isSeeking = true;
       const ratio = Number(els.progressSlider.value) / 1000;
-      els.progressSlider.style.setProperty("--pct", `${(ratio * 100).toFixed(2)}%`);
-      updateTurntableProgress(ratio);
       const dur = els.audio.duration || currentTrack()?.duration || 0;
-      const target = ratio * dur;
-      els.currentTimeLabel.textContent = formatTime(target);
+      updateTurntableProgress(ratio, ratio * dur);
     });
 
     els.progressSlider.addEventListener("change", () => {
@@ -1454,19 +1570,16 @@
     els.audio.addEventListener("canplay", () => setLoadingAudio(false));
     els.audio.addEventListener("playing", () => {
       setLoadingAudio(false);
-      updatePlayButtonUI();
       syncHostAndMediaSession();
       refreshAudioQualityBadge(currentTrack());
     });
     els.audio.addEventListener("pause", () => {
       setLoadingAudio(false);
-      updatePlayButtonUI();
       syncHostAndMediaSession();
     });
     els.audio.addEventListener("ended", () => playNext(true));
     els.audio.addEventListener("error", () => {
       setLoadingAudio(false);
-      updatePlayButtonUI();
       syncHostAndMediaSession();
     });
 
@@ -1480,13 +1593,11 @@
       if (isSeeking) return;
       const dur = els.audio.duration || currentTrack()?.duration || 0;
       const cur = els.audio.currentTime || 0;
-      els.currentTimeLabel.textContent = formatTime(cur);
       if (dur > 0) {
         els.durationLabel.textContent = formatTime(dur);
         const ratio = Math.min(1, cur / dur);
         els.progressSlider.value = String(Math.round(ratio * 1000));
-        els.progressSlider.style.setProperty("--pct", `${(ratio * 100).toFixed(2)}%`);
-        updateTurntableProgress(ratio);
+        updateTurntableProgress(ratio, cur);
       }
       syncLyricByTime(cur);
     });
