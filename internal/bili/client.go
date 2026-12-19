@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -33,9 +32,8 @@ var (
 		37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
 		22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
 	}
-	preferredAudioIDs = []int{30280, 30232, 30216}
-	htmlTagRe         = regexp.MustCompile(`<.*?>`)
-	wbiFilterRe       = regexp.MustCompile(`[!'()*]`)
+	htmlTagRe   = regexp.MustCompile(`<.*?>`)
+	wbiFilterRe = regexp.MustCompile(`[!'()*]`)
 )
 
 type APIError struct {
@@ -44,17 +42,6 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string { return e.Message }
-
-type AudioStreamInfo struct {
-	URL        string
-	BackupURLs []string
-	MimeType   string
-	QualityID  int
-	Kbps       int
-	Codec      string
-	Label      string
-	ExpiresAt  time.Time
-}
 
 type Client struct {
 	jar             *cookiejar.Jar
@@ -68,8 +55,8 @@ type Client struct {
 	mixinKey     string
 	mixinExpires time.Time
 
-	cacheMu    sync.RWMutex
-	audioCache map[string]AudioStreamInfo
+	cacheMu     sync.RWMutex
+	streamCache map[string]PlaybackStreams
 }
 
 func newTransport(useProxy bool, isStream bool) *http.Transport {
@@ -101,6 +88,7 @@ func newTransport(useProxy bool, isStream bool) *http.Transport {
 	}
 	if isStream {
 		t.DisableCompression = true
+		t.ResponseHeaderTimeout = 12 * time.Second
 		t.ReadBufferSize = 128 * 1024
 		t.WriteBufferSize = 128 * 1024
 	}
@@ -115,7 +103,7 @@ func NewClient() *Client {
 		apiProxyHTTP:    &http.Client{Jar: jar, Transport: newTransport(true, false), Timeout: 12 * time.Second},
 		streamHTTP:      &http.Client{Jar: jar, Transport: newTransport(false, true), Timeout: 0},
 		streamProxyHTTP: &http.Client{Jar: jar, Transport: newTransport(true, true), Timeout: 0},
-		audioCache:      make(map[string]AudioStreamInfo),
+		streamCache:     make(map[string]PlaybackStreams),
 	}
 }
 
@@ -566,15 +554,15 @@ func (c *Client) GetVideoDetail(ctx context.Context, bvid string) (*storage.Vide
 	return detail, nil
 }
 
-func (c *Client) GetAudioStreamURL(ctx context.Context, bvid string, cid int64, forceRefresh bool) (AudioStreamInfo, error) {
+func (c *Client) GetPlaybackStreams(ctx context.Context, bvid string, cid int64, forceRefresh bool) (PlaybackStreams, error) {
 	key := fmt.Sprintf("%s:%d", bvid, cid)
 	if !forceRefresh {
 		c.cacheMu.RLock()
-		if cached, ok := c.audioCache[key]; ok && time.Now().Before(cached.ExpiresAt) {
-			c.cacheMu.RUnlock()
+		cached, ok := c.streamCache[key]
+		c.cacheMu.RUnlock()
+		if ok && time.Now().Before(cached.ExpiresAt) {
 			return cached, nil
 		}
-		c.cacheMu.RUnlock()
 	}
 
 	body, err := c.GetWbiJSON(ctx, "https://api.bilibili.com/x/player/wbi/playurl", map[string]string{
@@ -585,130 +573,21 @@ func (c *Client) GetAudioStreamURL(ctx context.Context, bvid string, cid int64, 
 		"fourk": "1",
 	})
 	if err != nil {
-		return AudioStreamInfo{}, err
+		return PlaybackStreams{}, err
 	}
-
-	type dashAudio struct {
-		ID         int      `json:"id"`
-		BaseURL    string   `json:"baseUrl"`
-		BaseURL2   string   `json:"base_url"`
-		BackupURL  []string `json:"backupUrl"`
-		BackupURL2 []string `json:"backup_url"`
-		Bandwidth  int64    `json:"bandwidth"`
-		MimeType   string   `json:"mimeType"`
-		MimeType2  string   `json:"mime_type"`
-		Codecs     string   `json:"codecs"`
+	info, err := parsePlaybackStreams(body)
+	if err != nil {
+		return PlaybackStreams{}, err
 	}
-	var parsed struct {
-		Data struct {
-			Dash *struct {
-				Audio []dashAudio `json:"audio"`
-			} `json:"dash"`
-			Durl []struct {
-				URL string `json:"url"`
-			} `json:"durl"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return AudioStreamInfo{}, err
-	}
-
-	var bestURL string
-	var backupURLs []string
-	mimeType := "audio/mp4"
-	qualityID := 0
-	var bandwidth int64
-	codec := "AAC"
-
-	if parsed.Data.Dash != nil && len(parsed.Data.Dash.Audio) > 0 {
-		var chosen *dashAudio
-		for _, pid := range preferredAudioIDs {
-			for i := range parsed.Data.Dash.Audio {
-				if parsed.Data.Dash.Audio[i].ID == pid {
-					chosen = &parsed.Data.Dash.Audio[i]
-					break
-				}
-			}
-			if chosen != nil {
-				break
-			}
-		}
-		if chosen == nil {
-			var maxBw int64 = -1
-			for i := range parsed.Data.Dash.Audio {
-				if parsed.Data.Dash.Audio[i].Bandwidth >= maxBw {
-					maxBw = parsed.Data.Dash.Audio[i].Bandwidth
-					chosen = &parsed.Data.Dash.Audio[i]
-				}
-			}
-		}
-		if chosen != nil {
-			bestURL = chosen.BaseURL
-			if bestURL == "" {
-				bestURL = chosen.BaseURL2
-			}
-			if len(chosen.BackupURL) > 0 {
-				backupURLs = chosen.BackupURL
-			} else if len(chosen.BackupURL2) > 0 {
-				backupURLs = chosen.BackupURL2
-			}
-			if chosen.MimeType != "" {
-				mimeType = chosen.MimeType
-			} else if chosen.MimeType2 != "" {
-				mimeType = chosen.MimeType2
-			}
-			qualityID = chosen.ID
-			bandwidth = chosen.Bandwidth
-			if strings.Contains(strings.ToLower(chosen.Codecs), "flac") {
-				codec = "FLAC"
-			}
-		}
-	}
-
-	if bestURL == "" && len(parsed.Data.Durl) > 0 {
-		bestURL = parsed.Data.Durl[0].URL
-		mimeType = "video/mp4"
-		codec = "MP4"
-	}
-	if bestURL == "" {
-		return AudioStreamInfo{}, &APIError{Code: -404, Message: "未获取到可播放的音频流"}
-	}
-
-	kbps := 128
-	if bandwidth > 0 {
-		kbps = int(math.Round(float64(bandwidth) / 1000.0))
-		if kbps < 32 {
-			kbps = 32
-		}
-	} else {
-		switch qualityID {
-		case 30251:
-			kbps = 1000
-		case 30280:
-			kbps = 192
-		case 30232:
-			kbps = 132
-		case 30216:
-			kbps = 64
-		}
-	}
-	label := fmt.Sprintf("%dK %s", kbps, codec)
-	if qualityID == 30251 {
-		label = "Hi-Res FLAC"
-	}
-
-	info := AudioStreamInfo{
-		URL:        bestURL,
-		BackupURLs: backupURLs,
-		MimeType:   mimeType,
-		QualityID:  qualityID,
-		Kbps:       kbps,
-		Codec:      codec,
-		Label:      label,
-		ExpiresAt:  time.Now().Add(10 * time.Minute),
-	}
+	now := time.Now()
+	info.ExpiresAt = now.Add(10 * time.Minute)
 	c.cacheMu.Lock()
-	c.audioCache[key] = info
+	for k, entry := range c.streamCache {
+		if !now.Before(entry.ExpiresAt) {
+			delete(c.streamCache, k)
+		}
+	}
+	c.streamCache[key] = info
 	c.cacheMu.Unlock()
 	return info, nil
 }
@@ -716,8 +595,8 @@ func (c *Client) GetAudioStreamURL(ctx context.Context, bvid string, cid int64, 
 func (c *Client) TryGetCachedAudioQuality(bvid string, cid int64) (AudioStreamInfo, bool) {
 	c.cacheMu.RLock()
 	defer c.cacheMu.RUnlock()
-	info, ok := c.audioCache[fmt.Sprintf("%s:%d", bvid, cid)]
-	return info, ok
+	info, ok := c.streamCache[fmt.Sprintf("%s:%d", bvid, cid)]
+	return info.Audio, ok
 }
 
 func normalizeImageURL(raw string) string {

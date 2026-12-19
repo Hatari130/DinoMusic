@@ -193,6 +193,7 @@ type TrayApp struct {
 	webViewInitializing bool
 	pendingFocusSearch  bool
 	isPinned            bool
+	tvZoomed            bool
 	isPlaying           bool
 	lastDeactivateHide  time.Time
 	idleIcon            uintptr
@@ -329,6 +330,7 @@ func (a *TrayApp) handleWebMessage(raw string) {
 	var msg struct {
 		Type      string `json:"type"`
 		Pinned    bool   `json:"pinned"`
+		Zoomed    bool   `json:"zoomed"`
 		IsPlaying bool   `json:"isPlaying"`
 		Title     string `json:"title"`
 		Author    string `json:"author"`
@@ -339,6 +341,11 @@ func (a *TrayApp) handleWebMessage(raw string) {
 	switch msg.Type {
 	case "hide":
 		a.hidePopover()
+	case "tvZoom":
+		if a.tvZoomed != msg.Zoomed {
+			a.tvZoomed = msg.Zoomed
+			a.positionToBottomRight()
+		}
 	case "pinChanged":
 		a.isPinned = msg.Pinned
 	case "playbackState":
@@ -358,6 +365,11 @@ func (a *TrayApp) positionToBottomRight() {
 	w := int32(float64(logicalWidth) * scale)
 	h := int32(float64(logicalHeight) * scale)
 	margin := int32(10.0 * scale)
+	if a.tvZoomed {
+		// 大画面保留搜索栏、进度条与播放控制。在小屏幕上以工作区为上限。
+		w = max(w, min(int32(696*scale), wa.Right-wa.Left-2*margin))
+		h = max(h, min(int32(632*scale), wa.Bottom-wa.Top-2*margin))
+	}
 	x := wa.Right - w - margin
 	y := wa.Bottom - h - margin
 	_, _, _ = procSetWindowPos.Call(a.hwnd, hwndTopmost, uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoActivate)
@@ -388,7 +400,7 @@ func (a *TrayApp) hidePopover() {
 	if a.isVisible() {
 		log.Println("hidePopover hiding window")
 		_, _, _ = procShowWindow.Call(a.hwnd, swHide)
-		// 同步 WebView2 的可见性，让页面停止频谱分析，音频仍在后台播放。
+		// 同步 WebView2 的可见性，收起时释放视频，保留后台音频。
 		if a.chromium != nil {
 			_ = a.chromium.Hide()
 		}

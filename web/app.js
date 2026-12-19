@@ -55,9 +55,10 @@
       pack: slot.querySelector(".tape-pack"),
       hub: slot.querySelector(".tape-hub")
     })),
-    speakerVolKnob: document.getElementById("speakerVolKnob"),
-    meterNeedle: document.querySelector(".meter-needle"),
-    wooferCone: document.querySelector(".woofer-cone"),
+    tvScreen: document.getElementById("tvScreen"),
+    tvZoomBtn: document.getElementById("tvZoomBtn"),
+    tvChannel: document.getElementById("tvChannel"),
+    tvVolume: document.getElementById("tvVolume"),
     stageLyricsContainer: document.getElementById("stageLyricsContainer"),
     titleMarqueeBox: document.getElementById("titleMarqueeBox"),
     titleMarqueeTrack: document.getElementById("titleMarqueeTrack"),
@@ -100,7 +101,9 @@
   let toastTimer = null;
   let playRequestSeq = 0;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let stopMeter = null;
+  const television = new Television(document.getElementById("television"), els.audio);
+  let screenClickTimer = null;
+  let trackSequence = 0;
 
   // ==================== 宿主桥接 ====================
   function postToHost(payload) {
@@ -304,7 +307,10 @@
   // ==================== 播放核心 ====================
   async function playTrackAtIndex(index, options = {}) {
     if (index < 0 || index >= state.queue.length) return;
+    const sequence = ++trackSequence;
     state.currentIndex = index;
+    clearTimeout(screenClickTimer);
+    television.tune("", index);
     const track = state.queue[index];
 
     renderCurrentTrackMeta(track);
@@ -319,10 +325,12 @@
 
     try {
       await els.audio.play();
+      if (sequence !== trackSequence) return;
       if (options.fromSearch && state.settings.autoHideOnSearchPlay) {
         postToHost({ type: "hide" });
       }
     } catch (err) {
+      if (sequence !== trackSequence || err.name === "AbortError") return;
       setLoadingAudio(false);
       showToast("播放失败，可能触发风控或视频不可用");
     }
@@ -345,10 +353,11 @@
       return;
     }
     if (els.audio.paused) {
+      const sequence = trackSequence;
       try {
         await els.audio.play();
-      } catch {
-        await playTrackAtIndex(state.currentIndex);
+      } catch (err) {
+        if (sequence === trackSequence && err.name !== "AbortError") await playTrackAtIndex(state.currentIndex);
       }
     } else {
       els.audio.pause();
@@ -374,9 +383,9 @@
     playTrackAtIndex(nextIdx);
   }
 
-  function playPrev() {
+  function playPrev(changeChannel = false) {
     if (state.queue.length === 0) return;
-    if (els.audio.currentTime > 4) {
+    if (!changeChannel && els.audio.currentTime > 4) {
       els.audio.currentTime = 0;
       return;
     }
@@ -540,7 +549,7 @@
     const inputFocused = document.activeElement === els.searchInput;
     const keepVisible = searchOpen || state.drawerOpen || inputFocused;
     els.app.classList.toggle("ui-active", keepVisible);
-    syncSpeakerMeter();
+    syncTelevision();
   }
 
   function openDrawer(tab) {
@@ -568,6 +577,9 @@
 
   function closeSearchView() {
     els.searchView.classList.add("hidden");
+    if (els.searchInput.value.trim() && document.activeElement === els.searchInput) {
+      els.searchInput.blur();
+    }
     if (!els.searchInput.value.trim()) {
       els.clearSearchBtn.classList.add("hidden");
     }
@@ -673,7 +685,8 @@
   }
 
   function applySkin(skinName, save = true) {
-    const valid = ["vinyl", "cd", "cassette", "speaker"];
+    const valid = ["vinyl", "cd", "cassette", "tv"];
+    if (skinName === "speaker") skinName = "tv";
     const skin = valid.includes(skinName) ? skinName : "vinyl";
     state.settings.skin = skin;
     state.lyricsMode = false;
@@ -692,7 +705,15 @@
     const activePanel = state.lyricsMode ? "lyrics" : (state.settings.skin || "vinyl");
     const switching = els.coverWrap.dataset.skin !== activePanel;
     els.coverWrap.dataset.skin = activePanel;
-    if (state.lyricsMode) {
+    const isTV = activePanel === "tv";
+    clearTimeout(screenClickTimer);
+    if (!isTV) setTVZoom(false);
+    els.tvZoomBtn.classList.toggle("hidden", !isTV);
+    const placeholder = isTV ? "搜索 B 站视频或粘贴 BV 号" : "搜索 B 站音乐或粘贴 BV 号";
+    els.searchInput.placeholder = placeholder;
+    els.searchInput.setAttribute("aria-label", placeholder);
+    if (!currentTrack()) renderEmptyTrack();
+    if (state.lyricsMode || isTV) {
       els.coverWrap.removeAttribute("role");
       els.coverWrap.removeAttribute("tabindex");
       els.coverWrap.removeAttribute("aria-label");
@@ -725,74 +746,118 @@
     } else if (activePanel === "cd") {
       renderCdTime(els.currentTimeLabel.textContent);
     }
-    syncSpeakerMeter();
+    syncTelevision();
   }
 
-  // 只分析当前播放器的副本。原始 audio 直连系统输出，不经过 AudioContext。
-  function syncSpeakerMeter() {
-    const active = els.coverWrap.dataset.skin === "speaker" && !document.hidden &&
-      !state.drawerOpen && els.searchView.classList.contains("hidden") &&
-      !reducedMotion.matches && !state.isLoadingAudio && !els.audio.paused &&
-      !els.audio.ended && !els.audio.error && els.audio.volume > 0;
-    if (!active) {
-      stopMeter?.();
-      stopMeter = null;
-    } else if (!stopMeter && els.audio.captureStream && window.AudioContext) {
-      stopMeter = startSpeakerMeter();
-    }
+  function syncTelevision() {
+    const track = currentTrack();
+    const visible = els.coverWrap.dataset.skin === "tv" && !document.hidden &&
+      !state.drawerOpen && els.searchView.classList.contains("hidden");
+    // 等音轨拿到元数据后再接入画面，复用后端已经解析出的同一份播放地址。
+    const ready = track && els.audio.readyState >= HTMLMediaElement.HAVE_METADATA && !els.audio.error;
+    const source = visible && ready
+      ? `/api/video-stream?bvid=${encodeURIComponent(track.bvid)}&cid=${encodeURIComponent(track.cid)}` : "";
+    television.tune(source, state.currentIndex);
   }
 
-  function startSpeakerMeter() {
-    let context, stream, source, frame;
-    function stop() {
-      cancelAnimationFrame(frame);
-      source?.disconnect();
-      stream?.getTracks().forEach((track) => track.stop());
-      context?.close().catch(() => {});
-      els.meterNeedle.style.removeProperty("--needle-deg");
-      els.wooferCone.style.removeProperty("--cone-scale");
+  function setTVZoom(zoomed) {
+    if (els.app.classList.contains("tv-zoomed") === zoomed) return;
+    els.app.classList.toggle("tv-zoomed", zoomed);
+    els.tvZoomBtn.setAttribute("aria-pressed", String(zoomed));
+    els.tvZoomBtn.title = zoomed ? "还原小电视（Esc）" : "放大电视画面（双击屏幕）";
+    els.tvZoomBtn.setAttribute("aria-label", zoomed ? "还原小电视" : "放大电视画面");
+    els.tvScreen.title = zoomed ? "单击播放或暂停，双击还原" : "单击播放或暂停，双击放大";
+    postToHost({ type: "tvZoom", zoomed });
+    updateMarquee();
+  }
+
+  function setVolume(value) {
+    state.volume = Math.max(0, Math.min(1, value));
+    state.muted = state.volume === 0;
+    applyVolumeUI();
+    scheduleSaveState();
+  }
+
+  function toggleMute() {
+    state.muted = !state.muted;
+    applyVolumeUI();
+  }
+
+  function bindTelevision() {
+    const { tvScreen, tvChannel, tvVolume } = els;
+    const toggleZoom = () => setTVZoom(!els.app.classList.contains("tv-zoomed"));
+    const playOrSearch = () => currentTrack() ? togglePlayPause() : els.searchInput.focus();
+    els.tvZoomBtn.addEventListener("click", toggleZoom);
+    window.addEventListener("resize", updateMarquee);
+    document.addEventListener("visibilitychange", syncTelevision);
+
+    // 延后单击，避免双击放大时暂停音乐。
+    tvScreen.addEventListener("click", (e) => {
+      clearTimeout(screenClickTimer);
+      if (!e.detail) playOrSearch();
+      else if (e.detail === 1) screenClickTimer = setTimeout(playOrSearch, 250);
+    });
+    tvScreen.addEventListener("dblclick", () => {
+      clearTimeout(screenClickTimer);
+      toggleZoom();
+    });
+
+    const tune = (step) => {
+      if (!state.queue.length) return els.searchInput.focus();
+      if (step > 0) playNext(false);
+      else playPrev(true);
+    };
+    tvChannel.addEventListener("click", (e) => tune(e.shiftKey ? -1 : 1));
+    let lastWheel = -Infinity;
+    tvChannel.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (!e.deltaY || e.timeStamp - lastWheel < 200) return;
+      lastWheel = e.timeStamp;
+      tune(Math.sign(e.deltaY));
+    }, { passive: false });
+    tvChannel.addEventListener("keydown", (e) => {
+      if (!["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].includes(e.key)) return;
+      e.preventDefault();
+      tune(["ArrowUp", "ArrowRight"].includes(e.key) ? 1 : -1);
+    });
+
+    function showLevel() {
+      television.show("VOL " + els.volumeSlider.value);
     }
-
-    try {
-      stream = els.audio.captureStream();
-      context = new AudioContext();
-      source = context.createMediaStreamSource(stream);
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 2048;
-      source.connect(analyser);
-      const samples = new Float32Array(analyser.fftSize);
-      const lowPass = 1 - Math.exp(-2 * Math.PI * 180 / context.sampleRate);
-      let last = 0, level = 0;
-
-      function draw(now) {
-        frame = requestAnimationFrame(draw);
-        const dt = now - last;
-        if (dt < 1000 / 30) return;
-        last = now;
-        analyser.getFloatTimeDomainData(samples);
-
-        // 指针读取整段均方根电平，振膜只响应低频分量。
-        let energy = 0, bass = 0, low = 0;
-        for (const sample of samples) {
-          energy += sample * sample;
-          low += lowPass * (sample - low);
-          bass += low * low;
-        }
-        const gain = els.audio.volume / Math.sqrt(samples.length);
-        const target = Math.min(1, Math.sqrt(energy) * gain * 3.5);
-        const excursion = Math.min(1, Math.sqrt(bass) * gain * 5);
-        // 上升快、回落慢，避免瞬时峰值让表针抖动。
-        level += (target - level) * (1 - Math.exp(-dt / (target > level ? 90 : 230)));
-        els.meterNeedle.style.setProperty("--needle-deg", `${(level * 104 - 52).toFixed(1)}deg`);
-        els.wooferCone.style.setProperty("--cone-scale", (1 + .055 * excursion).toFixed(3));
-      }
-      frame = requestAnimationFrame(draw);
-      return stop;
-    } catch {
-      // 部分 WebView2 不提供媒体流分析，保留静态表盘和播放指示灯。
-      stop();
-      return null;
-    }
+    tvVolume.addEventListener("keydown", (e) => {
+      const steps = { ArrowUp: 5, ArrowDown: -5, ArrowRight: 5, ArrowLeft: -5, Home: -100, End: 100 };
+      if (e.key in steps) setVolume(state.volume + steps[e.key] / 100);
+      else if (e.key === "Enter" || e.code === "Space") toggleMute();
+      else return;
+      e.preventDefault();
+      showLevel();
+    });
+    tvVolume.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      setVolume(state.volume - Math.sign(e.deltaY) * 0.05);
+      showLevel();
+    }, { passive: false });
+    let drag = null;
+    tvVolume.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      tvVolume.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, y: e.clientY, volume: state.volume, moved: false };
+    });
+    tvVolume.addEventListener("pointermove", (e) => {
+      if (!drag || !tvVolume.hasPointerCapture(e.pointerId)) return;
+      const delta = e.clientX - drag.x + drag.y - e.clientY;
+      if (!drag.moved && Math.abs(delta) < 3) return;
+      drag.moved = true;
+      setVolume(drag.volume + delta / 100);
+      showLevel();
+    });
+    tvVolume.addEventListener("pointerup", (e) => {
+      if (!drag || !tvVolume.hasPointerCapture(e.pointerId)) return;
+      if (!drag.moved) toggleMute();
+      showLevel();
+      drag = null;
+    });
+    tvVolume.addEventListener("lostpointercapture", () => { drag = null; });
   }
 
   function updateReels(ratio) {
@@ -865,6 +930,24 @@
     if (url) els.coverImg.src = url;
   }
 
+  function clearPlayer() {
+    ++trackSequence;
+    clearTimeout(screenClickTimer);
+    els.audio.pause();
+    els.audio.removeAttribute("src");
+    els.audio.load();
+    television.tune("", -1);
+    renderCurrentTrackMeta(null);
+    setLoadingAudio(false);
+  }
+
+  function renderEmptyTrack() {
+    const tv = els.coverWrap.dataset.skin === "tv";
+    els.trackTitle.textContent = tv ? "搜一个 B 站视频" : "搜一首 B 站音乐";
+    els.trackAuthor.textContent = tv ? "单击屏幕搜索 · 双击放大画面" : "Alt + S 搜索 · 点击设备播放或暂停";
+    els.cassetteTitle.textContent = "Dino Mixtape";
+  }
+
   function renderCurrentTrackMeta(track) {
     setCover(track?.cover);
     els.progressSlider.value = "0";
@@ -875,9 +958,7 @@
       els.qualityBadge.classList.add("hidden");
     }
     if (!track) {
-      els.trackTitle.textContent = "搜一首 B 站音乐";
-      els.trackAuthor.textContent = "Alt + S 搜索 · 点击设备播放或暂停";
-      els.cassetteTitle.textContent = "Dino Mixtape";
+      renderEmptyTrack();
     } else {
       els.trackTitle.textContent = track.title;
       els.trackAuthor.textContent = track.author || "Bilibili";
@@ -913,7 +994,6 @@
   function updatePlayButtonUI() {
     const isPlaying = !els.audio.paused && !els.audio.ended;
     els.coverWrap.classList.toggle("playing", isPlaying);
-    syncSpeakerMeter();
 
     if (state.isLoadingAudio) {
       els.playIcon.classList.add("hidden");
@@ -960,12 +1040,9 @@
     els.volumeSlider.style.setProperty("--pct", `${pct}%`);
     els.muteBtn.classList.toggle("active", state.muted || state.volume === 0);
     els.muteBtn.setAttribute("aria-pressed", String(effective === 0));
-    syncSpeakerMeter();
-    // 复古音响金属旋钮随音量真实旋转 (-135deg ~ +135deg)
-    if (els.speakerVolKnob) {
-      const deg = Math.round(-135 + effective * 270);
-      els.speakerVolKnob.style.setProperty("--knob-deg", `${deg}deg`);
-    }
+    els.tvVolume.style.setProperty("--volume-angle", Math.round(-135 + effective * 270) + "deg");
+    els.tvVolume.setAttribute("aria-valuenow", String(pct));
+    els.tvVolume.setAttribute("aria-valuetext", effective ? pct + "%" : "静音");
   }
 
   function applyLoopUI() {
@@ -1226,11 +1303,7 @@
     bar.querySelector("#clearQueueBtn").addEventListener("click", () => {
       state.queue = [];
       state.currentIndex = -1;
-      els.audio.pause();
-      els.audio.removeAttribute("src");
-      els.audio.load();
-      renderCurrentTrackMeta(null);
-      updatePlayButtonUI();
+      clearPlayer();
       updateCounts();
       renderActiveTab();
       scheduleSaveState();
@@ -1253,12 +1326,13 @@
         e.stopPropagation();
         const removingCurrent = i === state.currentIndex;
         state.queue.splice(i, 1);
-        if (i < state.currentIndex) state.currentIndex--;
-        else if (removingCurrent) {
+        if (i < state.currentIndex) {
+          state.currentIndex--;
+          syncTelevision();
+        } else if (removingCurrent) {
           if (state.queue.length === 0) {
             state.currentIndex = -1;
-            els.audio.pause();
-            renderCurrentTrackMeta(null);
+            clearPlayer();
           } else {
             state.currentIndex = Math.min(state.currentIndex, state.queue.length - 1);
             playTrackAtIndex(state.currentIndex);
@@ -1412,8 +1486,7 @@
 
   // ==================== 事件绑定 ====================
   function bindEvents() {
-    reducedMotion.addEventListener("change", syncSpeakerMeter);
-    document.addEventListener("visibilitychange", syncSpeakerMeter);
+    bindTelevision();
     els.coverImg.addEventListener("load", () => {
       const url = proxyImageUrl(currentTrack()?.cover);
       if (!url || els.coverImg.getAttribute("src") !== url) return;
@@ -1473,9 +1546,11 @@
     // 全局键盘：Esc 收起窗口，非输入框时空格暂停/播放
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        postToHost({ type: "hide" });
+        if (els.app.classList.contains("tv-zoomed")) setTVZoom(false);
+        else postToHost({ type: "hide" });
         return;
       }
+      if (e.defaultPrevented || e.target.closest(".skin-tv button, #tvZoomBtn")) return;
       if ((e.code === "Space" && document.activeElement?.tagName !== "INPUT") ||
           (e.key === "Enter" && e.target === els.coverWrap && !state.lyricsMode)) {
         e.preventDefault();
@@ -1491,14 +1566,14 @@
 
     // 点击设备主体切换播放/暂停（纯粹歌词模式下点击空白不误触）
     els.coverWrap.addEventListener("click", () => {
-      if (!state.lyricsMode) {
+      if (els.coverWrap.getAttribute("role") === "button") {
         togglePlayPause();
       }
     });
 
     // 播放控制
     els.playPauseBtn.addEventListener("click", togglePlayPause);
-    els.prevBtn.addEventListener("click", playPrev);
+    els.prevBtn.addEventListener("click", () => playPrev());
     els.nextBtn.addEventListener("click", () => playNext(false));
     if (els.lyricsToggleBtn) {
       els.lyricsToggleBtn.addEventListener("click", toggleLyricsMode);
@@ -1529,25 +1604,11 @@
     });
 
     // 音量滑块 + 静音 + 滚轮调节
-    els.volumeSlider.addEventListener("input", () => {
-      state.volume = Number(els.volumeSlider.value) / 100;
-      state.muted = state.volume === 0;
-      applyVolumeUI();
-      scheduleSaveState();
-    });
-
-    els.muteBtn.addEventListener("click", () => {
-      state.muted = !state.muted;
-      applyVolumeUI();
-    });
-
+    els.volumeSlider.addEventListener("input", () => setVolume(Number(els.volumeSlider.value) / 100));
+    els.muteBtn.addEventListener("click", toggleMute);
     els.controlsRow.addEventListener("wheel", (e) => {
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.05 : -0.05;
-      state.volume = Math.max(0, Math.min(1, state.volume + delta));
-      state.muted = state.volume === 0;
-      applyVolumeUI();
-      scheduleSaveState();
+      setVolume(state.volume - Math.sign(e.deltaY) * 0.05);
     }, { passive: false });
 
     // 皮肤切换按钮
@@ -1579,11 +1640,13 @@
     });
     els.audio.addEventListener("ended", () => playNext(true));
     els.audio.addEventListener("error", () => {
+      syncTelevision();
       setLoadingAudio(false);
       syncHostAndMediaSession();
     });
 
     els.audio.addEventListener("loadedmetadata", () => {
+      syncTelevision();
       if (Number.isFinite(els.audio.duration)) {
         els.durationLabel.textContent = formatTime(els.audio.duration);
       }

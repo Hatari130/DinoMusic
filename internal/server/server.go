@@ -15,7 +15,6 @@ import (
 	"github.com/Hatari130/DinoMusic/internal/storage"
 )
 
-
 type Server struct {
 	bili    *bili.Client
 	store   *storage.Store
@@ -40,7 +39,8 @@ func Start(biliClient *bili.Client, store *storage.Store, webFS fs.FS) (*Server,
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/search", s.handleSearch)
 	mux.HandleFunc("/api/video", s.handleVideo)
-	mux.HandleFunc("/api/audio", s.handleAudio)
+	mux.HandleFunc("/api/audio", s.handleStream)
+	mux.HandleFunc("/api/video-stream", s.handleStream)
 	mux.HandleFunc("/api/audio-quality", s.handleAudioQuality)
 	mux.HandleFunc("/api/lyrics", s.handleLyrics)
 	mux.HandleFunc("/api/image", s.handleImage)
@@ -112,7 +112,7 @@ func (s *Server) handleVideo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
-func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	bvid := strings.TrimSpace(r.URL.Query().Get("bvid"))
 	cid, _ := strconv.ParseInt(r.URL.Query().Get("cid"), 10, 64)
 	if bvid == "" || cid <= 0 {
@@ -120,94 +120,83 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rangeHdr := r.Header.Get("Range")
+	video := r.URL.Path == "/api/video-stream"
 	for attempt := 0; attempt < 2; attempt++ {
-		info, err := s.bili.GetAudioStreamURL(r.Context(), bvid, cid, attempt > 0)
+		streams, err := s.bili.GetPlaybackStreams(r.Context(), bvid, cid, attempt > 0)
 		if err != nil {
 			writeJSONError(w, http.StatusBadGateway, err)
 			return
 		}
 
-		// 依次尝试主 CDN 节点与备用 CDN 节点，提升起播流畅度
-		candidates := make([]string, 0, 1+len(info.BackupURLs))
-		candidates = append(candidates, info.URL)
-		candidates = append(candidates, info.BackupURLs...)
-
-		var upResp *http.Response
-		needRefresh := false
-		for _, targetURL := range candidates {
-			if targetURL == "" {
-				continue
+		info := streams.Audio.MediaStream
+		if video {
+			info = streams.Video
+			if info.URL == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
 			}
-			upReq, err := s.bili.NewRequest(r.Context(), http.MethodGet, targetURL)
-			if err != nil {
-				continue
-			}
-			if rangeHdr != "" {
-				upReq.Header.Set("Range", rangeHdr)
-			}
-			resp, err := s.bili.DoStream(upReq)
-			if err != nil {
-				if r.Context().Err() != nil {
-					return
-				}
-				continue
-			}
-			if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusGone {
-				resp.Body.Close()
-				needRefresh = true
-				continue
-			}
-			if resp.StatusCode >= 500 {
-				resp.Body.Close()
-				continue
-			}
-			upResp = resp
-			break
 		}
-
-		if upResp == nil {
-			if needRefresh && attempt == 0 {
-				continue
-			}
-			w.WriteHeader(http.StatusBadGateway)
+		if !s.proxyStream(w, r, info) {
 			return
 		}
-		defer upResp.Body.Close()
+	}
+	w.WriteHeader(http.StatusBadGateway)
+}
 
-		ct := upResp.Header.Get("Content-Type")
-		if ct == "" {
+// 只有所有候选地址均不可用且可能已过期时，才请求上层刷新播放地址。
+func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, info bili.MediaStream) (refresh bool) {
+	rangeHdr := r.Header.Get("Range")
+	for _, targetURL := range append([]string{info.URL}, info.BackupURLs...) {
+		if targetURL == "" {
+			continue
+		}
+		upReq, err := s.bili.NewRequest(r.Context(), http.MethodGet, targetURL)
+		if err != nil {
+			continue
+		}
+		if rangeHdr != "" {
+			upReq.Header.Set("Range", rangeHdr)
+		}
+		resp, err := s.bili.DoStream(upReq)
+		if err != nil {
+			if r.Context().Err() != nil {
+				return false
+			}
+			continue
+		}
+		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusNotFound {
+			resp.Body.Close()
+			refresh = true
+			continue
+		}
+		if resp.StatusCode >= 500 {
+			resp.Body.Close()
+			continue
+		}
+		defer resp.Body.Close()
+		ct := resp.Header.Get("Content-Type")
+		if ct == "" || strings.HasPrefix(ct, "application/octet-stream") {
 			ct = info.MimeType
 		}
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("Accept-Ranges", "bytes")
 		w.Header().Set("Cache-Control", "no-store")
-		if cr := upResp.Header.Get("Content-Range"); cr != "" {
-			w.Header().Set("Content-Range", cr)
-		}
-		if cl := upResp.Header.Get("Content-Length"); cl != "" {
-			w.Header().Set("Content-Length", cl)
-		}
-		w.WriteHeader(upResp.StatusCode)
-
-		// 128KB 缓冲区 + 即时 Flush，降低首包延迟与中途缓冲卡顿
-		buf := make([]byte, 128*1024)
-		flusher, canFlush := w.(http.Flusher)
-		for {
-			n, readErr := upResp.Body.Read(buf)
-			if n > 0 {
-				if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-					return
-				}
-				if canFlush {
-					flusher.Flush()
-				}
-			}
-			if readErr != nil {
-				return
+		for _, key := range []string{"Content-Range", "Content-Length"} {
+			if value := resp.Header.Get(key); value != "" {
+				w.Header().Set(key, value)
 			}
 		}
+		w.WriteHeader(resp.StatusCode)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		_, _ = io.CopyBuffer(w, resp.Body, make([]byte, 128*1024))
+		return false
 	}
+	if !refresh {
+		w.WriteHeader(http.StatusBadGateway)
+	}
+	return refresh
 }
 
 func (s *Server) handleAudioQuality(w http.ResponseWriter, r *http.Request) {

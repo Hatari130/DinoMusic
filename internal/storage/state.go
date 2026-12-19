@@ -146,7 +146,10 @@ func ensureDefaults(st *AppState) {
 	if st.LoopMode != "list" && st.LoopMode != "single" && st.LoopMode != "shuffle" {
 		st.LoopMode = "list"
 	}
-	if st.Settings.Skin == "" {
+	switch st.Settings.Skin {
+	case "speaker": // 旧版第四款设备升级为电视，保留用户的选择。
+		st.Settings.Skin = "tv"
+	case "":
 		st.Settings.Skin = "vinyl"
 	}
 	if st.Settings.ShowFloatingLyrics == nil {
